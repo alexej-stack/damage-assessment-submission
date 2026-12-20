@@ -1,0 +1,1769 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Damage Assessment Intake Service | Architecture Atlas</title>
+<style>
+:root{color-scheme:light;--ink:#172940;--muted:#435a71;--line:#d5e0ec;--paper:#fff;--wash:#edf3f9;--brand:#145992}
+*{box-sizing:border-box}
+body{margin:0;background:var(--wash);color:var(--ink);font:16px/1.58 system-ui,Segoe UI,sans-serif}
+header{background:#10243a;color:white;padding:3rem max(1.25rem,calc((100vw - 1060px)/2)) 2rem}
+header h1{font-size:clamp(2rem,4vw,3.8rem);line-height:1.04;max-width:18ch;margin:.4rem 0 1rem}
+header p{max-width:67ch;color:#d4e4f2;margin-bottom:.6em}
+.eyebrow{letter-spacing:.13em;font-weight:650;font-size:.8rem;color:#91c8e7}
+nav{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:1.4rem}
+nav a{display:inline-block;background:#213b55;color:#fff;text-decoration:none;padding:.38em .7em;border-radius:.32em;font-size:.87rem}
+nav a:hover,nav a:focus-visible{background:#3a5774}
+main{max-width:1110px;margin:0 auto;padding:1.25rem}
+.chapter,figure{background:var(--paper);border:1px solid var(--line);border-radius:.7rem;padding:clamp(1rem,3vw,2.1rem);margin:.8rem 0 1.15rem;overflow-wrap:anywhere}
+h1,h2,h3{line-height:1.25}
+.chapter h1:first-child{margin-top:0}
+table{width:100%;border-collapse:collapse;font-size:.91rem}
+th,td{border-bottom:1px solid var(--line);text-align:left;padding:.52rem .55rem;vertical-align:top}
+th{background:#e8f0f8}
+tr:nth-child(even) td{background:#f8fafc}
+code,pre{background:#edf3f9}
+pre{padding:.8rem;overflow:auto}
+a{color:var(--brand)}
+svg{display:block;max-width:100%;height:auto;margin:0 auto}
+.viz{overflow:auto}
+figcaption{color:var(--muted)}
+.figure-links{display:inline-block;margin-left:.4em;font-size:.92em}
+.figure-series{display:none}
+footer{max-width:1110px;margin:0 auto;padding:1rem 1.25rem 3rem;color:var(--muted)}
+@media(max-width:600px){.chapter{overflow-x:auto}table{min-width:520px}.viz svg{min-width:530px}}
+@page{size:A4 landscape;margin:0}
+@media print{
+  body{background:#fff;font-size:10pt;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  header,.chapter,.diagram-intro,.figure-links,footer{display:none}
+  main{padding:0;max-width:none}
+  figure{border:0;border-radius:0;margin:0;padding:10mm 14mm 9mm;width:297mm;height:209.8mm;display:grid;grid-template-rows:auto auto 1fr auto;break-after:page;break-inside:avoid}
+  figure:last-child{break-after:auto}
+  .figure-series{display:flex;justify-content:space-between;color:var(--muted);font-size:8pt;letter-spacing:.06em;font-weight:650;padding-bottom:2.5mm;border-bottom:1px solid var(--line)}
+  figure h3{margin:3mm 0 2mm;font-size:19pt}
+  .viz{overflow:visible;display:flex;align-items:center;justify-content:center;min-height:0}
+  .viz svg{min-width:0;width:100%;max-height:142mm}
+  figcaption{font-size:10pt;padding-top:2.5mm;border-top:1px solid var(--line)}
+}
+</style>
+</head>
+<body id="top">
+<header>
+<div class="eyebrow">DESIGN PACKAGE / ASP.NET CORE AND SQL SERVER</div>
+<h1>Damage Assessment Intake Service</h1>
+<p>Implementation plan, API contract, transaction design, acceptance criteria, and seven architecture diagrams.</p>
+<nav aria-label="Atlas contents">
+<a href="#doc-0">Overview</a>
+<a href="#doc-1">Implementation plan</a>
+<a href="#doc-2">API and domain</a>
+<a href="#doc-3">Data and concurrency</a>
+<a href="#doc-4">Webhooks and operations</a>
+<a href="#doc-5">Acceptance criteria</a>
+<a href="#doc-6">Decisions and sources</a>
+<a href="#diagrams">Diagrams</a></nav></header><main>
+<section class="chapter" id="doc-0"><h1 id="doc-0-damage-assessment-intake-service-design-and-implementation-plan">Damage Assessment Intake Service: design and implementation plan</h1>
+<p>Open <a href="#top">index.html</a> to read the package in a browser. For printing or offline review, use the <a href="Architecture-Atlas.pdf">Architecture Atlas (PDF)</a>.</p>
+<p><strong>Status:</strong> this package records the planning decisions. For the implemented service and actual test outcomes, see the <a href="../../README.md">project README</a> and <a href="../DamageAssessment-Results.html">final results</a>. The source is the 11-page <em>Technical Task: Damage Assessment Intake Service</em>. Technical task page numbers refer to that original document.</p>
+<h2 id="doc-0-what-the-service-does">What the service does</h2>
+<p>A multi-tenant HTTP API receives applications from insurers, records an initial routing decision, manages statuses and audit history, and sends events asynchronously. The design uses ASP.NET Core Minimal API, EF Core, SQL Server, and NUnit with a real database. The API and worker share a host and image; the one-shot migrator and seed use that same image. There is no frontend or broker.</p>
+<p><strong>Key guarantees:</strong> the database rejects duplicate external order IDs within an insurer; conditional writes prevent two updates from both succeeding on one version; state, audit, and required event writes commit in one transaction. Receivers should deduplicate webhook delivery by <code>eventId</code>. Existing decisions are not recalculated against new rules. Adding the missing documents can move only <code>AwaitingDocuments</code> to <code>Open</code> with <code>AutomaticReview</code> under the late-document rule.</p>
+<h2 id="doc-0-chapters">Chapters</h2>
+<table>
+<thead>
+<tr>
+<th>Document</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#doc-1">01-implementation-plan.md</a></td>
+<td>Architecture, sequence of work, eight-hour time budget, exit criteria, and risks</td>
+</tr>
+<tr>
+<td><a href="#doc-2">02-api-domain.md</a></td>
+<td>API contract, validation, routing, and lifecycle matrices</td>
+</tr>
+<tr>
+<td><a href="#doc-3">03-sql-concurrency.md</a></td>
+<td>Data model, transactions, races, and pagination</td>
+</tr>
+<tr>
+<td><a href="#doc-4">04-webhooks-operations.md</a></td>
+<td>Outbox, retries, multiple workers, Compose, and operations</td>
+</tr>
+<tr>
+<td><a href="#doc-5">05-acceptance.md</a></td>
+<td>Requirements traceability, tests, and handoff criteria</td>
+</tr>
+<tr>
+<td><a href="#doc-6">06-decisions-and-ai.md</a></td>
+<td>Design decisions, references, AI use, and interview prep</td>
+</tr>
+<tr>
+<td><a href="#diagrams">Diagrams</a></td>
+<td>Context, request flow, ERD, lifecycle, CAS race, outbox, and pagination; editable DOT and SVG are in <code>diagrams/</code></td>
+</tr>
+</tbody>
+</table>
+<p>This package complements rather than replaces the implementation, root README, and verified Git artifacts for handoff. The source task is dated December 7; its deadline is relative to actual receipt, which was not established here. Nothing was sent to the task recipient.</p>
+</section>
+<section class="chapter" id="doc-1"><h1 id="doc-1-architecture-and-implementation-roadmap">01. Architecture and implementation roadmap</h1>
+<h2 id="doc-1-recommended-design">Recommended design</h2>
+<p>Build one modular service. Pure domain functions calculate routing, determine missing documents, compare normalized submissions, and apply transitions. HTTP does not know SQL, and SQL does not decide statuses. Extra layers, CQRS, microservices, and a broker are unnecessary at this scale. Aim for a complete vertical slice rather than multiple projects. Target <strong>.NET 10 LTS</strong> and the corresponding EF Core major version (the task allows .NET 8+). Pin the verified SDK in <code>global.json</code>, container images, and dependencies. If the machine has .NET 8 or 9 already, confirm task compatibility and reproducibility before changing the target.</p>
+<ul>
+<li><strong>HTTP:</strong> Minimal API, parse <code>JsonDocument</code> only after prerequisite checks, consistent Problem Details, and a published OpenAPI contract. Health and OpenAPI are public service endpoints; business endpoints require <code>X-Api-Key</code>.</li>
+<li><strong>Domain:</strong> pure functions, <code>TimeProvider</code>, and closed sets for wire strings. Avoid permissive <code>Enum.TryParse</code> behavior with numeric or case-insensitive input.</li>
+<li><strong>SQL:</strong> EF Core for migrations, queries, and transactions; targeted SQL for an atomic outbox claim or a short intake lock where needed. Do not create the schema manually at API startup.</li>
+<li><strong>Background processing:</strong> <code>BackgroundService</code>, row leases, bounded concurrency, and real HTTP delivery. No HTTP inside a request transaction.</li>
+<li><strong>Verification:</strong> NUnit, <code>WebApplicationFactory</code>, and SQL Server Testcontainers; fresh data, a separate tenant/database where needed, a fake receiver, and injected time. Use Compose smoke tests in addition to integration tests.</li>
+</ul>
+<h3 id="doc-1-proposed-repository-layout">Proposed repository layout</h3>
+<pre><code>src/Intake.Api/
+  Api/               Endpoints, TenantAuth, JsonInput, ApiProblems, CursorCodec
+  Domain/            IntakeRules, SubmissionIdentity, Lifecycle, ContractValues
+  Persistence/       IntakeDbContext, migrations, command/read queries
+  Notifications/     OutboxWorker, claim store, webhook transport
+  Program.cs         DI, health, structured logs, migrate command
+tests/Intake.Tests/   unit + real SQL Server integration + fixtures
+ops/                 optional fake receiver and local environment samples
+docs/                this package, with design links from the README
+compose.yaml
+global.json
+README.md
+</code></pre>
+<p>Do not duplicate business rules in SQL beyond data integrity constraints. Do not introduce a generic repository or event sourcing: the append-only audit log is not the source of current state. Dependencies flow from the API to domain functions and persistence, and from the worker to persistence and transport. The domain does not depend on EF or HTTP.</p>
+<h2 id="doc-1-end-to-end-flow">End-to-end flow</h2>
+<ol>
+<li>An insurer sends a POST. The API resolves <code>X-Api-Key</code> to a <code>CorporationId</code>; it never takes the tenant from the body.</li>
+<li>The validator reads all known input fields and the insurer configuration. Invalid requests never reach the replay branch.</li>
+<li>For an existing request, compare against the original snapshot. For a new key, set the route and initial status, then commit the request, first audit row, and event together.</li>
+<li>The insurer receives 201/Location/ETag, reads history, or mutates the request using If-Match. The version changes even when adding documents without a status change.</li>
+<li>The worker polls ready events, sends them, and records the outcome independently of the HTTP endpoint. A worker crash does not undo the commit.</li>
+</ol>
+<h2 id="doc-1-time-budget-eight-hours-including-verification">Time budget: eight hours including verification</h2>
+<table>
+<thead>
+<tr>
+<th>Time</th>
+<th>Work and verifiable outcome</th>
+<th>Proposed commit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0:00–0:40</td>
+<td>Repository, SDK, Compose scaffold, running SQL, test scaffold with fixed time</td>
+<td>chore: bootstrap API and SQL</td>
+</tr>
+<tr>
+<td>0:40–1:45</td>
+<td>First migration, A/B and DE/AU/US seed, tenant auth, Problem Details, JSON validator, and routing unit tests</td>
+<td>feat: schema tenant auth and rules</td>
+</tr>
+<tr>
+<td>1:45–3:10</td>
+<td>POST + GET, original snapshot, unique index, transaction for request/audit/outbox, concurrent POST and tenant cases</td>
+<td>feat: atomic intake and replay</td>
+</tr>
+<tr>
+<td>3:10–4:20</td>
+<td>Documents, transitions, If-Match + SQL CAS, history, error precedence, and a race test</td>
+<td>feat: lifecycle and concurrency</td>
+</tr>
+<tr>
+<td>4:20–5:00</td>
+<td>GET list, filters, watermark + keyset, timestamp ties and concurrent inserts</td>
+<td>feat: stable tenant pagination</td>
+</tr>
+<tr>
+<td>5:00–6:20</td>
+<td>Worker, fake receiver, lease, retry and five attempts, isolation from a slow receiver</td>
+<td>feat: durable notifications</td>
+</tr>
+<tr>
+<td>6:20–7:25</td>
+<td>Consolidate integration tests, test two instances, check OpenAPI/health/logs, run clean Compose</td>
+<td>test: verify acceptance paths</td>
+</tr>
+<tr>
+<td>7:25–8:00</td>
+<td>README, trade-offs, AI review, archive/repository checks, and interview prep</td>
+<td>docs: submission and tradeoffs</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Cut first:</strong> separate projects, a second database, a UI, a CI platform, a validation framework, a separate OpenAPI/replay UI, receiver-side production deduplication (keep the fake receiver), and extended metrics. If the worker is unfinished at 6:20, document the precise limitation and keep the atomic outbox instead of substituting fire-and-forget delivery. If multiple processes were not tested, state that gap instead of claiming the test proved the guarantee. Stop at 8:00 as the task requires.</p>
+<h2 id="doc-1-exit-criteria">Exit criteria</h2>
+<ul>
+<li>Verify that SQL Server actually starts in Docker Desktop before continuing. If the platform cannot run it, the task allows PostgreSQL, but replace migrations, the concurrency token, claim SQL, and integration tests together rather than mixing dialects.</li>
+<li>After implementing POST, prove that a tenant/key produces one creation record and that replay after a mutation returns the current ETag. After lifecycle work, prove a losing CAS leaves no history or outbox row.</li>
+<li>Before handoff, run a clean <code>docker compose up</code> and <code>dotnet test</code>. Check that migrations and seed are repeatable and OpenAPI lists application responses and headers. The README must make sense without reading this plan.</li>
+</ul>
+</section>
+<section class="chapter" id="doc-2"><h1 id="doc-2-api-validation-and-lifecycle">02. API, validation, and lifecycle</h1>
+<p>Source: technical task, pages 2–9. Items described as design decisions are this project's contract, not quotations from the task.</p>
+<h2 id="doc-2-routes">Routes</h2>
+<p>Base path B = <code>/api/assessment-requests</code>. Each business endpoint uses one <code>X-Api-Key</code>, tenant scoping, and Problem Details. Document headers and parameters explicitly in OpenAPI, including the shape of manually parsed bodies.</p>
+<table id="">
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Success</th>
+<th>Errors, in order</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>POST</td>
+<td>B</td>
+<td>201 + Location + ETag; 200 + ETag for a replay</td>
+<td>401 → 400 → 409 different submission</td>
+</tr>
+<tr>
+<td>GET</td>
+<td>B/</td>
+<td>200 + ETag</td>
+<td>401 → 404</td>
+</tr>
+<tr>
+<td>GET</td>
+<td>B//history</td>
+<td>200, oldest-first array</td>
+<td>401 → 404</td>
+</tr>
+<tr>
+<td>GET</td>
+<td>B</td>
+<td>200, items + nextCursor</td>
+<td>401 → 400</td>
+</tr>
+<tr>
+<td>POST</td>
+<td>B//documents</td>
+<td>200 + new ETag</td>
+<td>401 → 404 → 428 → 412 → 400 → 409</td>
+</tr>
+<tr>
+<td>POST</td>
+<td>B//transitions</td>
+<td>200 + new ETag</td>
+<td>401 → 404 → 428 → 412 → 400 → 409</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Enforcing that order:</strong> accept <code>HttpRequest</code> rather than a bound DTO. Resolve the tenant, look up <code>(CorporationId, Id)</code>, check If-Match, then parse JSON. Parse IDs in the handler rather than using a route constraint if malformed IDs must follow auth → 404. Recheck the version with SQL CAS when saving. Never return 409 for a business predicate ahead of a 400 validation error. Correlation applies to all paths, including 4xx. Never log <code>X-Api-Key</code>.</p>
+<h3 id="doc-2-post-input-and-normalization">POST input and normalization</h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Validation</th>
+<th>Replay comparison</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>externalOrderId</td>
+<td>Required JSON string; <code>Trim()</code>; length 1–64</td>
+<td>Trimmed, case preserved, ordinal</td>
+</tr>
+<tr>
+<td>countryCode</td>
+<td>JSON string exactly matching an enabled tenant configuration</td>
+<td>Exact string</td>
+</tr>
+<tr>
+<td>currency</td>
+<td>JSON string exactly matching the configured currency for that country</td>
+<td>Exact string</td>
+</tr>
+<tr>
+<td>estimatedDamageAmount</td>
+<td>JSON number &gt;0, at most two fractional digits after applying any exponent, without rounding</td>
+<td>Exact decimal value; 4200.5 = 4200.50</td>
+</tr>
+<tr>
+<td>damageType</td>
+<td>Water / Fire / Storm / Glass / Other as exact JSON strings</td>
+<td>One enum value</td>
+</tr>
+<tr>
+<td>incidentDate</td>
+<td>JSON string exactly <code>yyyy-MM-dd</code>; <code>DateOnly</code>; UTC today.AddYears(-3) ≤ date ≤ UTC today</td>
+<td>Date</td>
+</tr>
+<tr>
+<td>isEmergency</td>
+<td>JSON boolean, default false</td>
+<td>false = missing = null</td>
+</tr>
+<tr>
+<td>documents</td>
+<td>Array of at most 20 entries, all exact strings from Invoice / CostEstimate / DamagePhoto / Other; repeats allowed</td>
+<td>Set bitmask; order and repeats do not count</td>
+</tr>
+</tbody>
+</table>
+<p>Missing/null required fields are errors; optional fields take defaults. Ignore unknown properties. Fix property-name casing explicitly and reject repeated known JSON keys as ambiguous; repeated entries inside <code>documents</code> are a separate case. Do not enable global string-to-number coercion.</p>
+<p>The JSON DOM collects independent field errors. For example, a numeric <code>externalOrderId</code>, an invalid <code>damageType</code>, and a future date give three errors in one response. If the country resolved but its currency does not match, flag <code>currency</code>. If the country did not resolve, still validate the currency's presence, type, and form, but do not claim a mismatch. Empty bodies, broken syntax, and non-object roots use <code>errors[&quot;$&quot;]</code> because individual fields cannot be extracted reliably. Reject unsupported precision or magnitude before SQL without rounding or returning 500; document the implementation's upper bound.</p>
+<p>For decimal scale, inspect the exact JSON number text, including exponent. Do not convert through double or let <code>TryGetDecimal</code> round before checking. Project rule: an effective scale above two returns 400, including <code>1.230</code>; <code>1.23e0</code> is valid and <code>1e-3</code> is not. Removing trailing zeros beyond two places would be a different decision. Compare replay equivalence only after validation. Test leap-day behavior defined by <code>DateOnly.AddYears</code>.</p>
+<h3 id="doc-2-routing-first-matching-row-wins">Routing: first matching row wins</h3>
+<table>
+<thead>
+<tr>
+<th>Priority</th>
+<th>Condition</th>
+<th>route</th>
+<th>routingReason</th>
+<th>Initial status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>isEmergency = true</td>
+<td>ExpertReview</td>
+<td>Emergency</td>
+<td>Open</td>
+</tr>
+<tr>
+<td>2</td>
+<td>amount ≥ COALESCE(override, default)</td>
+<td>ExpertReview</td>
+<td>ThresholdReached</td>
+<td>Open</td>
+</tr>
+<tr>
+<td>3</td>
+<td>damageType is in the tenant's always-expert set</td>
+<td>ExpertReview</td>
+<td>AlwaysExpertDamageType</td>
+<td>Open</td>
+</tr>
+<tr>
+<td>4</td>
+<td>DamagePhoto AND (Invoice OR CostEstimate)</td>
+<td>AutomaticReview</td>
+<td>RequiredDocumentsPresent</td>
+<td>Open</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Otherwise</td>
+<td>ManualReview</td>
+<td>MissingRequiredDocuments</td>
+<td>AwaitingDocuments</td>
+</tr>
+</tbody>
+</table>
+<p>Manual review returns missing requirements in order: <code>DamagePhoto</code>, then <code>InvoiceOrCostEstimate</code>, omitting any already met. Other routes return <code>[]</code>. Completing the document set later sets reason <code>LateDocumentsCompleted</code> without reevaluating rules 1–3. Seed: DE/EUR 10000, AU/AUD 12000, US/USD 15000; A: Fire; B: DE 5000 and Fire/Storm. Read database configuration on each create, keep it out of the router, and do not recalculate untouched requests.</p>
+<h3 id="doc-2-mutations">Mutations</h3>
+<table>
+<thead>
+<tr>
+<th>Current status</th>
+<th>DocumentsAdded</th>
+<th>Start</th>
+<th>Complete</th>
+<th>Cancel</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AwaitingDocuments</td>
+<td>Requirements still missing: same status. Complete set: Open, AutomaticReview</td>
+<td>409</td>
+<td>409</td>
+<td>Cancelled</td>
+</tr>
+<tr>
+<td>Open</td>
+<td>Save; route/reason/status unchanged</td>
+<td>InReview</td>
+<td>409</td>
+<td>Cancelled</td>
+</tr>
+<tr>
+<td>InReview</td>
+<td>Save; route/reason/status unchanged</td>
+<td>409</td>
+<td>Completed</td>
+<td>Cancelled</td>
+</tr>
+<tr>
+<td>Completed</td>
+<td>409</td>
+<td>409</td>
+<td>409</td>
+<td>409</td>
+</tr>
+<tr>
+<td>Cancelled</td>
+<td>409</td>
+<td>409</td>
+<td>409</td>
+<td>409</td>
+</tr>
+</tbody>
+</table>
+<p>For append, <code>documents</code> is required and must be nonempty; null, missing, or <code>[]</code> returns 400. After the preliminary If-Match check, validate the input shape and 20-entry limit, then validate <code>existing.Count + incoming.Count</code> including repeats. If the combined limit is exceeded in a terminal state, 400 wins. Transition body: <code>{&quot;action&quot;:&quot;Start&quot;}</code>, with exactly Start/Complete/Cancel; unknown values return 400. Cancelling an <code>AwaitingDocuments</code> request keeps its last route, reason, and missing requirements and emits the <code>Cancelled</code> status change. Repeating Start/Complete/Cancel is not an idempotent command: a stale version gets 412, and a prohibited transition with the current version gets 409.</p>
+<p>Each successful mutation creates a new ETag, <code>UpdatedAtUtc</code>, and one audit row. Audit holds time, trigger, and before/after status and route; <code>Created</code> has null before-values. Exact triggers: <code>Created</code>, <code>DocumentsAdded</code>, <code>Start</code>, <code>Complete</code>, <code>Cancel</code>. Sort by request revision, not clock order alone. Failed attempts never enter history.</p>
+<h3 id="doc-2-output">Output</h3>
+<p>Required fields: <code>id</code>, <code>externalOrderId</code>, <code>status</code>, <code>route</code>, <code>routingReason</code>, <code>missingDocuments</code>, <code>documents</code>, <code>createdAtUtc</code>, <code>updatedAtUtc</code>. Include <code>countryCode</code>, <code>currency</code>, <code>estimatedDamageAmount</code>, <code>damageType</code>, <code>incidentDate</code>, and <code>isEmergency</code> so GET is self-contained; that is a design choice beyond the literal minimal example. Use UTC ISO 8601. Expose the version as an HTTP ETag, not a rowversion field in the ordinary body. Each list item includes <code>etag</code>, a string containing the header's literal quote marks. There is no list-wide ETag. Location is the relative URI <code>B/{id}</code>. The same detailed DTO is used for GET, POST 200/201, and successful transitions.</p>
+<p>A strong ETag is a quoted Base64 string of the eight SQL rowversion bytes. Accept exactly one strong tag; <code>*</code>, <code>W/</code>, a list, or invalid syntax returns 412 under this application contract. This is narrower than the RFC and must appear in OpenAPI. Set <code>Cache-Control: no-store</code> on 428. Return <code>X-Correlation-Id</code>; accept only a short safe value or generate one, and use it in the structured log scope.</p>
+<h3 id="doc-2-errors">Errors</h3>
+<p>Content-Type: <code>application/problem+json</code>. Base fields: <code>type</code> (stable URN), <code>title</code>, <code>status</code>, <code>detail</code>, <code>instance</code> (path without query or secrets). Extensions: <code>code</code> and <code>correlationId</code>. For 400, <code>errors</code> is a map from field names to arrays of messages; use indexed keys such as <code>documents[2]</code>. For 409, add only the safe external ID or <code>currentStatus</code> and <code>attemptedTrigger</code>, never another request's payload.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th style="text-align: right;">HTTP</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>unauthorized</td>
+<td style="text-align: right;">401</td>
+<td>Same response for a missing or unknown key</td>
+</tr>
+<tr>
+<td>not_found</td>
+<td style="text-align: right;">404</td>
+<td>Do not distinguish unknown from another tenant's ID</td>
+</tr>
+<tr>
+<td>if_match_required</td>
+<td style="text-align: right;">428</td>
+<td>Tell the client to reread the resource</td>
+</tr>
+<tr>
+<td>precondition_failed</td>
+<td style="text-align: right;">412</td>
+<td>Tell the client to reread and decide whether to retry</td>
+</tr>
+<tr>
+<td>validation_failed</td>
+<td style="text-align: right;">400</td>
+<td><code>errors</code> also covers filters and cursor</td>
+</tr>
+<tr>
+<td>external_order_conflict</td>
+<td style="text-align: right;">409</td>
+<td>externalOrderId</td>
+</tr>
+<tr>
+<td>state_conflict</td>
+<td style="text-align: right;">409</td>
+<td>currentStatus, attemptedTrigger</td>
+</tr>
+<tr>
+<td>internal_error</td>
+<td style="text-align: right;">500</td>
+<td>Keep exception, stack, and secrets out of the response; use protected diagnostics</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="chapter" id="doc-3"><h1 id="doc-3-sql-server-data-idempotency-and-concurrency">03. SQL Server: data, idempotency, and concurrency</h1>
+<h2 id="doc-3-schema">Schema</h2>
+<table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Keys and fields</th>
+<th>Constraints and notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Corporation</td>
+<td>CorporationId PK, Name, nullable WebhookUrl, LastIntakeSeq bigint default 0</td>
+<td>LastIntakeSeq assigns insertion order per tenant; it is not a request version</td>
+</tr>
+<tr>
+<td>ApiKey</td>
+<td>KeyDigest binary(32) PK, CorporationId FK, IsEnabled</td>
+<td>SHA-256 digest of a high-entropy demo key; production needs a secret lifecycle and HMAC/managed secrets. Bound key input length and do not log it</td>
+</tr>
+<tr>
+<td>Country</td>
+<td>CountryCode PK, Currency, ExpertThreshold decimal(28,2)</td>
+<td>Exact/BIN2 codes, uppercase codes and positive threshold</td>
+</tr>
+<tr>
+<td>CorporationCountry</td>
+<td>(CorporationId, CountryCode) PK/FK, IsEnabled, nullable ExpertThresholdOverride</td>
+<td>Deactivate rather than delete for historical readability. A request preserves its original currency</td>
+</tr>
+<tr>
+<td>CorporationExpertDamageType</td>
+<td>(CorporationId, DamageType) PK</td>
+<td>Editable set drawn from the domain types</td>
+</tr>
+<tr>
+<td>AssessmentRequest</td>
+<td>Id GUID PK, CorporationId FK, IntakeSeq, ExternalOrderId, initial fields, InitialDocumentsMask, DocumentsJson, Status, Route, RoutingReason, CreatedAtUtc, UpdatedAtUtc, Revision, Version</td>
+<td>Unique(CorporationId, ExternalOrderId) on NVARCHAR(64) COLLATE Latin1_General_100_BIN2; Unique(CorporationId, IntakeSeq); Unique(CorporationId, Id) for composite FKs. Version is rowversion; Revision is bigint 1..n. Timestamps use datetime2(7) with DateTimeKind.Utc restored explicitly. IncidentDate is SQL date</td>
+</tr>
+<tr>
+<td>AssessmentAudit</td>
+<td>(CorporationId, RequestId, Revision) PK, OccurredAtUtc, Trigger, Before/AfterStatus, Before/AfterRoute</td>
+<td>FK (CorporationId, RequestId), no cascade delete or mutation endpoint; before-values are null only for creation</td>
+</tr>
+<tr>
+<td>Outbox</td>
+<td>EventId GUID PK, tenant/request/revision, EventType, timestamps, PayloadJson, nullable TargetUrl, State, FailureCount, NextAttemptAtUtc, LeaseToken, LeaseUntilUtc, DeliveredAtUtc, LastErrorCode</td>
+<td>Composite FK to audit by tenant/request/revision; at most one event per revision; due/lease indexes. See chapter 04</td>
+</tr>
+</tbody>
+</table>
+<p>Immutable request fields: <code>CorporationId</code>, <code>Id</code>, <code>IntakeSeq</code>, <code>ExternalOrderId</code>, country/currency, exact amount, damage type, incident date, emergency flag, <code>InitialDocumentsMask</code>, and <code>CreatedAtUtc</code>. The current JSON list keeps order and repeats. Four document types use bits 1, 2, 4, and 8 for original-submission comparison. Derive <code>MissingDocuments</code> from current route and documents instead of keeping a second mutable representation. The <code>decimal(28,2)</code> range allows up to 26 integer digits; check it before conversion. Represent statuses and routes as strings with CHECK constraints or validated enum converters. Avoid undocumented magic values in migrations.</p>
+<p>List index: <code>(CorporationId, CreatedAtUtc DESC, IntakeSeq DESC)</code>. The unique tenant/sequence index supports and enforces the insertion slice. Inspect plans before adding indexes for every filter combination. The application treats history as append-only; in production consider withholding UPDATE/DELETE privileges from the runtime role and using separate migrator privileges.</p>
+<h2 id="doc-3-post-validate-before-replay-and-create-atomically">POST: validate before replay and create atomically</h2>
+<ol>
+<li>Resolve the key and read valid configuration as one consistent set (one query or a short read snapshot). Parse, validate, and normalize the body. Do not hold a read transaction open across the counter update to avoid a lock upgrade. Apply the configuration snapshot used by validation. On invalid input return 400 before looking for duplicates.</li>
+<li>Fast path: read by tenant and normalized external ID. Compare original fields and return 200 with current state/version or 409. This path does not write.</li>
+<li>If no row exists, begin a Read Committed transaction. Atomically update <code>Corporation.LastIntakeSeq</code> and use <code>OUTPUT inserted.LastIntakeSeq</code>. The exclusive lock on the corporation row lasts until commit and serializes only short creates for that tenant, not other tenants, GETs, or delivery. Recheck tenant + externalOrderId. If a winner appeared, roll back the counter update and return the winner's current row or conflict. This second SELECT does not replace the unique index.</li>
+<li>Insert the request with <code>Revision=1</code>, the <code>Created</code> audit row, and outbox row, then commit. Do not call HTTP in the transaction. Return 201 with the database-generated ID/version values.</li>
+<li>On a violation of the tenant+order unique constraint (SQL Server 2601/2627; confirm the failed operation and the existence of the matching key after rollback), read again in a fresh context. A matching winner gives 200 or 409. No matching row, a different constraint violation, or transport failure is not a replay; log it as a server failure. Do not continue in a failed transaction.</li>
+</ol>
+<p>If an HTTP response is lost after commit, a retry with the same <code>externalOrderId</code> recovers the result unless changed configuration now makes the input invalid, in which case it returns 400. Guarantees apply to the tenant/key in the shared database, not to different IDs or outside business effects. Build the response DTO and ETag from the same version of the row.</p>
+<h2 id="doc-3-mutations-compare-and-swap-and-a-shared-transaction">Mutations: compare-and-swap and a shared transaction</h2>
+<ol>
+<li>Read by tenant and ID; return 404/428/412 before reading the body. Apply validation and transition rules to the current version. An illegal operation returns 409 without side effects.</li>
+<li>Begin a transaction. Update the root row using <code>CorporationId</code>, <code>Id</code>, and the original <code>Version</code> in the WHERE clause (EF <code>IsRowVersion</code> plus a tenant concurrency token, or an explicit tenant predicate in SQL). Save <code>Revision+1</code>, <code>UpdatedAtUtc</code>, and changes. With EF tracking, the original token must be the client's tag already matched to the read row.</li>
+<li>After successful <code>SaveChanges</code>, add an audit row and an outbox row if status changed. Save them under the same transaction. Commit before responding. If an audit/outbox insert fails, rollback also undoes the root update.</li>
+<li>A root <code>DbUpdateConcurrencyException</code> gives rollback and 412 without reevaluating the command or inserting an audit row for the loser. Retry only after the client reads and deliberately supplies a new ETag.</li>
+</ol>
+<p>SQL rowversion is an opaque 8-byte database counter, not a date or per-request sequence. <code>Revision</code> is for audit. Any SQL UPDATE of the root can also invalidate the ETag, which is an acceptable conservative check.</p>
+<h2 id="doc-3-pagination-without-offset">Pagination without OFFSET</h2>
+<ol>
+<li>Filters: exact status/route enum values; an exact country known to the tenant or present in its history (inactive historical countries remain filterable); ISO 8601 UTC <code>createdFrom</code>/<code>createdTo</code> allowing <code>Z</code> or <code>+00:00</code>. The interval includes from and excludes to. <code>from &gt; to</code> returns 400; equal bounds may return no results. <code>pageSize</code> 1–100, default 50. Reject repeated parameters, invalid numbers, and an empty cursor.</li>
+<li>On the first page, read the tenant's committed <code>LastIntakeSeq</code> without NOLOCK and pick rows with <code>IntakeSeq ≤ watermark</code>. The counter update and insert commit together. The tenant lock prevents sequence N+1 from committing before sequence N commits or rolls back. Late inserts cannot appear below the watermark even with equal timestamps or clock shifts. <code>MAX(IDENTITY)</code> alone is insufficient because identities are allocated before commit.</li>
+<li>Sort by <code>CreatedAtUtc DESC, IntakeSeq DESC</code>. The cursor carries version, tenant, filter digest, upperSeq, lastUtcTicks, and lastSeq, using Base64url and HMAC SHA-256. Limit length, verify the signature in constant time, and bind it to tenant and filters. Replicas share a signing key. <code>pageSize</code> does not change filters and may vary between pages. Invalid and foreign cursors return generic 400 errors.</li>
+<li>For a subsequent page, add <code>(CreatedAtUtc &lt; lastUtc) OR (CreatedAtUtc = lastUtc AND IntakeSeq &lt; lastSeq)</code> to the tenant-scoped query. Fetch <code>pageSize + 1</code>. Create the cursor from the last <em>returned</em> row only when an extra row exists. Empty or final pages have <code>nextCursor=null</code>.</li>
+</ol>
+<p>The insert slice prevents gaps or duplicates caused by <strong>inserts</strong> during traversal, including timestamp ties. It is not a snapshot of mutable status/route filters; each page reflects the values at query time. Created timestamps never change on update. A plain seek is cheaper but has no strict insert cutoff; OFFSET can shift the window, and a SQL transaction cannot stay open across HTTP pages.</p>
+<h2 id="doc-3-concurrent-boundary-checks">Concurrent boundary checks</h2>
+<ul>
+<li>One SQL Server, two API hosts, 32 identical concurrent POSTs: 201×1, 200×31, and one request, audit row, and event. Two different valid snapshots result in 409 for the losing variant.</li>
+<li>For <code>Open</code>, send Start and Cancel with the same ETag. Expect one 200, one 412, one new audit row, and one event. An injected outbox insert failure must leave the root and history unchanged.</li>
+<li>Hold one create at a barrier before commit, start a second POST for the same corporation, and request a first page before/after. The watermark follows commit order; a fresh traversal sees both rows. Tenant B does not wait on A's lock.</li>
+<li>Check case-sensitive IDs (ORD ≠ ord), independent tenant B keys, and initial-mask deduplication while retaining duplicates in the live list and counting them toward the 20-entry cap.</li>
+</ul>
+</section>
+<section class="chapter" id="doc-4"><h1 id="doc-4-transactional-outbox-and-operations">04. Transactional outbox and operations</h1>
+<p>Technical task, pages 1–2, 7–8, and 10–11. Delivery state lives in the database, not process memory. Receiver behavior cannot change an API result that has already committed.</p>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th style="text-align: right;">Audit rows</th>
+<th>Event</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Create</td>
+<td style="text-align: right;">1</td>
+<td>AssessmentRequestCreated</td>
+</tr>
+<tr>
+<td>DocumentsAdded without a status change</td>
+<td style="text-align: right;">1</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Late documents complete the required set</td>
+<td style="text-align: right;">1</td>
+<td>AssessmentRequestStatusChanged</td>
+</tr>
+<tr>
+<td>Start, Complete, Cancel</td>
+<td style="text-align: right;">1</td>
+<td>AssessmentRequestStatusChanged</td>
+</tr>
+<tr>
+<td>Intake replay, rejected operation, or losing race</td>
+<td style="text-align: right;">0</td>
+<td>None</td>
+</tr>
+</tbody>
+</table>
+<p>Example payload: <code>{&quot;eventId&quot;:&quot;c07bdca7-1101-4321-847e-2073223e8475&quot;,&quot;requestId&quot;:&quot;65bc9aad-2575-4ee5-a711-029567aa0711&quot;,&quot;eventType&quot;:&quot;AssessmentRequestStatusChanged&quot;,&quot;occurredAtUtc&quot;:&quot;2026-12-01T12:01:00Z&quot;,&quot;oldStatus&quot;:&quot;AwaitingDocuments&quot;,&quot;newStatus&quot;:&quot;Open&quot;}</code>. Creation events have <code>oldStatus=null</code>. The server generates an <code>EventId</code> once. It stores the payload and target URL as a snapshot in the business transaction rather than rebuilding them from current state on each retry. Without a URL, keep <code>NotApplicable</code>. Adding a URL later does not revive old events. Production needs a policy for queued events when a destination is revoked.</p>
+<h2 id="doc-4-algorithm">Algorithm</h2>
+<ol>
+<li>Poll (for example, every 250–500 ms in development). Find tenants with due <code>Pending</code> events or expired <code>Sending</code> leases. Choose fairly across tenants instead of putting many events from one tenant in a shared FIFO. Allow one active send per tenant per process and up to eight per replica. Do not wait for an entire group before polling again. A slow receiver cannot stop others unless all eight slots are occupied by slow destinations.</li>
+<li>A conditional UPDATE by tenant and <code>EventId</code> rechecks state, due time, and expiry, then sets <code>Sending</code>, <code>LeaseToken</code>, and <code>LeaseUntilUtc</code>. Only the worker that affects one row sends. Commit the claim in its own short transaction. Use database time for scheduling or a shared UTC <code>TimeProvider</code> with explicit clock synchronization assumptions. Use a 30-second lease and a 5-second HTTP timeout. An old token cannot acknowledge a new lease.</li>
+<li>Send one JSON HTTP POST per attempt. Disable redirects, cookies, automatic retries, and hedging. Never forward the incoming API key. Shutdown cancellation is not a failed attempt; leave the lease for recovery. Read response headers only unless the body is needed. Each send uses its own DI scope and DbContext.</li>
+<li>Finalize only with <code>WHERE State='Sending' AND LeaseToken=&lt;current token&gt;</code>. Zero affected rows means the result is stale; leave the row alone. HTTP 2xx sets <code>Delivered</code> and <code>DeliveredAtUtc</code>. Any 3xx/4xx/5xx, timeout, or connection error increments <code>FailureCount</code>. After failures 1–4, return to <code>Pending</code> and set <code>NextAttemptAtUtc</code> to now + 2/4/8/16 seconds. The fifth failure remains <code>Failed</code>, with no sixth attempt. Clear the lease and store a safe <code>LastErrorCode</code>.</li>
+<li>If the process stops after the business commit, the row survives. If it stops after claiming, the lease expires. If the receiver accepted the event before a crash but the SQL acknowledgement was lost, another POST with the same <code>eventId</code> is allowed. Ambiguous outcomes can result in more network calls than the confirmed failure count. Receivers should deduplicate by <code>EventId</code>, ideally in the same transaction as the business effect. There is no per-request ordering guarantee; a later event may pass an earlier retry.</li>
+</ol>
+<p>Candidate indexes: due <code>(State, NextAttemptAtUtc, CorporationId)</code> and lease <code>(State, LeaseUntilUtc, CorporationId)</code>; confirm them against the real queries. Claim with a conditional UPDATE from discovered candidates; no distributed mutex or broker is needed. Never hold a SQL transaction open during HTTP. At-least-once delivery means a durable, repeatable attempt after commit, not guaranteed success when a receiver stays offline.</p>
+<h2 id="doc-4-compose-and-migrations">Compose and migrations</h2>
+<ul>
+<li>Use a pinned, verified x64 SQL Server 2022 Developer image, <code>ACCEPT_EULA</code>, a demo-only password in local Compose, a volume, and a <code>SELECT 1</code> health check. Verify the actual <code>sqlcmd</code> path and development TLS flag. Avoid publishing the SQL port.</li>
+<li>The <code>migrate</code> service uses the same API image after <code>service_healthy</code>: <code>--migrate-only</code> → EF <code>MigrateAsync</code> → exit 0. Version <code>001_InitialSchema</code> and <code>002_DemoSeed</code>. Seed fixed A/B IDs and demo keys, URLs <code>http://receiver:8080/hooks/a|b</code>, three countries, and override values. Restarts do not overwrite configuration edits. EF history and the migration lock provide another safeguard. Scale the API, not the migration job. Normal API startup does not run <code>EnsureCreated</code> or <code>Migrate</code>.</li>
+<li>Start <code>api</code> after <code>migrate: service_completed_successfully</code>. All replicas share the database, cursor signing key, and configuration. Separate readiness (SQL + schema) from process liveness, or explicitly document a readiness-only <code>/health</code>. For local scaling use distinct override ports or ephemeral host ports; the same fixed host port cannot serve every replica with <code>--scale</code>.</li>
+<li>The test receiver logs <code>eventId</code> and returns 204. A controllable 503→204 sequence is best exercised in tests. API startup does not depend on receiver availability. Verify cold Compose and a restart with the same volume. Do not run <code>docker compose down -v</code> against the user's data.</li>
+</ul>
+<h2 id="doc-4-diagnostics-security-and-recovery">Diagnostics, security, and recovery</h2>
+<p>Log correlation, tenant, request and event IDs, duration, HTTP status, attempt, and worker instance. Omit API keys, secrets, token-bearing URLs, and arbitrary bodies. Monitor <code>Failed</code> count, oldest due age, retries, lease expirations, and SQL health. The demo URL comes from database configuration, not intake. Production needs HTTPS, approved destinations and restricted egress to reduce SSRF risk, event signing, key rotation, retention and controlled replay of <code>Failed</code> with the original <code>EventId</code>, a separate migrator principal, protected secrets, and configuration-change auditing. A production console and full monitoring stack are out of scope.</p>
+</section>
+<section class="chapter" id="doc-5"><h1 id="doc-5-acceptance-criteria-and-requirements-traceability">05. Acceptance criteria and requirements traceability</h1>
+<p>These are test cases, not execution results. ★ marks the minimum explicitly requested on page 10 for implemented features. Other rows trace requirements from other pages or project decisions. Page numbers in the table refer to the technical task.</p>
+<h2 id="doc-5-test-setup">Test setup</h2>
+<p>Run one <code>dotnet test</code> command using NUnit, <code>WebApplicationFactory</code>, and <code>Testcontainers.MsSql</code>. Use the same EF migrations and seed as the running application. Freeze time at <code>2026-12-01T12:00:00Z</code>, with inclusive calendar bounds of <code>2023-12-01</code> and <code>2026-12-01</code>. Valid baseline: A, ORD-001, DE/EUR, 4200.50, Water, 2026-11-18, false, [CostEstimate, DamagePhoto]. Use separate order IDs plus an isolated database or controlled fixture for list/configuration changes. Do not substitute EF InMemory or SQLite.</p>
+<p>For races, share a pre-send barrier and a SQL database but use independent <code>HttpClient</code> and <code>DbContext</code> instances and two hosts. Assert HTTP <strong>and</strong> database results via a fresh connection. Two hosts in one process cannot rule out a static lock; include a two-process smoke check. For the outbox, disable automatic dispatch, inspect committed rows in another context, and run controlled polling iterations. Use <code>FakeTimeProvider</code> instead of sleeping for retries, barriers at both receivers, and a test deadline for hangs. Model lost acknowledgements and expired leases for crash recovery, with a separate process-level smoke test if time allows.</p>
+<table>
+<thead>
+<tr>
+<th>ID / source pp.</th>
+<th>Scenario</th>
+<th>Expected result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ENV-01 / 1–2</td>
+<td>Cold Compose, restart with the same volume, two replicas</td>
+<td>No manual steps; 2 tenants, 3 countries, 6 permissions, 3 always-expert rows, B-DE override, and both URLs. Restart preserves configuration</td>
+</tr>
+<tr>
+<td>ENV-02 / 2</td>
+<td>OpenAPI, health, success and 4xx logs</td>
+<td>Auth, ETag/If-Match, filters, and errors documented; per-request correlation; no secrets</td>
+</tr>
+<tr>
+<td>AUTH-01 / 2,9</td>
+<td>Missing and invalid keys with malformed JSON</td>
+<td>401, no disclosure</td>
+</tr>
+<tr>
+<td>AUTH-02 ★ / 2,7,10</td>
+<td>A and B simultaneously use the same externalOrderId. A addresses B through GET, history, documents, and transitions</td>
+<td>Both create with 201 and distinct IDs; cross-tenant access returns 404; list contains only A; B is unchanged</td>
+</tr>
+<tr>
+<td>VAL-01 ★ / 3–4,8–10</td>
+<td>Multiple field errors including invalid types in parseable JSON</td>
+<td>400 with implicated fields; no request, audit, or outbox rows</td>
+</tr>
+<tr>
+<td>VAL-02 / 3,8–9</td>
+<td>Truncated JSON, array root, numeric enum, amount as string</td>
+<td>Consistent Problem Details and code; unreadable JSON uses &quot;$&quot;</td>
+</tr>
+<tr>
+<td>VAL-03 / 3–4</td>
+<td>Trimmed IDs of length 1/64/65 and zero; null required fields; unknown fields; nullable optional fields</td>
+<td>Lengths 1/64 pass; 65/empty/required null return 400; unknowns ignored, optionals default</td>
+</tr>
+<tr>
+<td>VAL-04 / 3–5</td>
+<td>All three currency pairs, lowercase input, wrong currency, country disabled for A but enabled for B</td>
+<td>Accept only exact tenant configuration</td>
+</tr>
+<tr>
+<td>VAL-05 / 3,5</td>
+<td>0/-1/0.001/0.01/4200.5/4200.50/1.230/1e-3/1.23e0 and outside decimal(28,2)</td>
+<td>No rounding or 500; chapter 02 rules apply; 4200.5 and 4200.50 are equivalent</td>
+</tr>
+<tr>
+<td>VAL-06 ★ / 3,10</td>
+<td>Day before and on the three-year boundary; today, tomorrow, invalid date, and date-time</td>
+<td>Only dates within the calendar range and exact format; separate leap-day case</td>
+</tr>
+<tr>
+<td>VAL-07 / 3–4,6</td>
+<td>20 and 21 duplicate elements; null, numeric, or wrong-case array element</td>
+<td>Limit counts duplicates; invalid values return 400</td>
+</tr>
+<tr>
+<td>RTE-01 ★ / 4–5,10</td>
+<td>Emergency, threshold, Fire, and complete documents together; remove rules one at a time</td>
+<td>First match wins, with exact route/reason/status</td>
+</tr>
+<tr>
+<td>RTE-02 ★ / 4–5,10</td>
+<td>A-DE 9999.99/10000; B-DE 4999.99/5000; AU 11999.99/12000; US 14999.99/15000</td>
+<td>Expert at threshold, automatic below it with documents; A and B differ on 5000 DE</td>
+</tr>
+<tr>
+<td>RTE-03 ★ / 4–5,10</td>
+<td>Fire and Storm for A/B below threshold with complete documents</td>
+<td>Fire goes to expert for both; Storm only for B</td>
+</tr>
+<tr>
+<td>RTE-04 ★ / 4,6,10</td>
+<td>[], photo only, financial document only, financial document + photo</td>
+<td>Both missing requirements in order, first single requirement, second single requirement, then AutomaticReview</td>
+</tr>
+<tr>
+<td>CFG-01 / 4–5</td>
+<td>Change thresholds and types, add a country and tenant as data, then deactivate</td>
+<td>No redeploy. Original route stays. Replaying a request invalid under new rules returns 400; GET still returns 200</td>
+</tr>
+<tr>
+<td>IDE-01 ★ / 5,8–10</td>
+<td>Trim, order and duplicates, decimals 4200.5/4200.50, then an ID with different case</td>
+<td>First 201+Location+ETag; replay 200, same id/time and no writes; different case creates another row</td>
+</tr>
+<tr>
+<td>IDE-02 ★ / 5,8,10</td>
+<td>Same ID with another valid field value; then malformed body</td>
+<td>409 + externalOrderId or 400, respectively</td>
+</tr>
+<tr>
+<td>IDE-03 / 5–6</td>
+<td>Change documents/status, replay the original POST and then POST the current documents</td>
+<td>Original replay 200 with current ETag/status; latter returns 409</td>
+</tr>
+<tr>
+<td>RACE-01 ★ / 5,10</td>
+<td>32 identical POSTs across two independent hosts</td>
+<td>1×201 and 31×200, one ID, one persisted request, one audit/event</td>
+</tr>
+<tr>
+<td>RACE-02 / 5,8</td>
+<td>16+16 POSTs of the same key with two different valid snapshots</td>
+<td>1×201, 15×200, and 16×409; no assumption about the winner</td>
+</tr>
+<tr>
+<td>LIFE-01 ★ / 6–7,10</td>
+<td>Add photo, change threshold, then add Invoice</td>
+<td>Photo changes ETag and audit but no event. Completion goes directly to Open/AutomaticReview, uses the late-document reason, and emits one event</td>
+</tr>
+<tr>
+<td>LIFE-02 / 6–8</td>
+<td>Append to the limit and beyond in Open and InReview</td>
+<td>20 allowed, 21→400. At success, route/status unchanged, audit +1, no new event</td>
+</tr>
+<tr>
+<td>LIFE-03 ★ / 6,8–10</td>
+<td>Matrix of 5 states × 3 known actions; unknown type and terminal document append separately</td>
+<td>Chapter 02 applies; 409 includes trigger and status; unknown action→400</td>
+</tr>
+<tr>
+<td>PRE-01 ★ / 6–7,9–10</td>
+<td>Combine foreign ID, missing key/If-Match, stale ETag, broken JSON, and terminal state</td>
+<td>Priority 401→404→428→412→400→409; no side effects</td>
+</tr>
+<tr>
+<td>RACE-03 ★ / 6–7,10</td>
+<td>Start vs Cancel on the same version; two requests racing for the 20th document</td>
+<td>Exactly one 200, loser 412, one audit row, and an event only for a status change</td>
+</tr>
+<tr>
+<td>AUD-01 / 7–8</td>
+<td>Create, partial and complete document append, Start, Complete at equal timestamps; then failures and replay</td>
+<td>Five before/after rows in Revision order, four events, and no extras</td>
+</tr>
+<tr>
+<td>GET-01 / 6–7,9</td>
+<td>GET, list item, successful command, and replay</td>
+<td>Consistent projection, exact UTC time, current ETag</td>
+</tr>
+<tr>
+<td>PAGE-01 ★ / 7,10</td>
+<td>127 A records at the same time, pageSize=17, A and B inserts between pages, different API replicas</td>
+<td>Original IDs in order, none skipped or repeated; no late inserts; fresh scan sees A but not B; last cursor null</td>
+</tr>
+<tr>
+<td>PAGE-02 / 7</td>
+<td>Sizes 50/100/101/0; [from,to); exact compound filters and boundaries; invalid/foreign cursor; changed filters</td>
+<td>400 or exact results per contract, no other tenant's data</td>
+</tr>
+<tr>
+<td>PAGE-03 / 7</td>
+<td>Hold an uncommitted insert at a barrier, start another for the same tenant, then read the first page</td>
+<td>No late commit leaks into the watermark; tenant A writes serialize while B is independent</td>
+</tr>
+<tr>
+<td>EVT-01 ★ / 7–8,10</td>
+<td>Worker disabled, create and transition, injected outbox insert failure</td>
+<td>Successful writes include the event; failure rolls back request+audit+event. A mutation without a status change has no event</td>
+</tr>
+<tr>
+<td>EVT-02 ★ / 8,10</td>
+<td>Fake 503→204 with a virtual clock</td>
+<td>No early retry; same eventId/body after the due time; Delivered with no further attempts</td>
+</tr>
+<tr>
+<td>EVT-03 / 8</td>
+<td>302 that would redirect to 204, 4xx, timeout, disconnect, five failures</td>
+<td>No redirect, four increasing delays, Failed retained, no sixth attempt</td>
+</tr>
+<tr>
+<td>EVT-04 / 8</td>
+<td>No URL; separately, blocked receiver A and responsive B</td>
+<td>NotApplicable with no POST; B delivers before A is unblocked</td>
+</tr>
+<tr>
+<td>EVT-05 / 8</td>
+<td>Two workers racing; stop after commit or after acceptance before ACK</td>
+<td>One lease, recovery after expiry, same EventId, stale acknowledgement cannot overwrite the result</td>
+</tr>
+</tbody>
+</table>
+<h2 id="doc-5-readiness-and-handoff">Readiness and handoff</h2>
+<ul>
+<li>From a clean checkout, check <code>git status</code> and <code>git log</code>, then run restore/build/test and <code>docker compose up</code>. Record SDK, Docker, SQL image, platform, commands, observed outcomes, and gaps. Do not publish secrets.</li>
+<li>Inspect OpenAPI and demonstrate: A creates a manual-review request with no documents, adds a photo and estimate, receives 412 on a stale Start, starts with the current ETag, and replays the original POST to get InReview. B receives 404. Show history and an event delivered after a 503, plus correlation logs and SQL invariants.</li>
+<li>The README covers prerequisites, startup, migrations, sample curl/PowerShell requests, demo keys, codes/reasons/triggers, transactions, idempotency bounds, cursors, event ordering, test levels, trade-offs, production limits, and honest AI use.</li>
+<li>For final submission, prepare an accessible Git link or an archive containing <code>.git</code>, source, tests, and README. The recipient is named in the task. This plan does not authorize submission.</li>
+</ul>
+</section>
+<section class="chapter" id="doc-6"><h1 id="doc-6-decisions-sources-and-ai-use">06. Decisions, sources, and AI use</h1>
+<h2 id="doc-6-decisions-to-document-in-the-readme">Decisions to document in the README</h2>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>Chosen behavior and limit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Required fields and JSON</td>
+<td>Aggregate all detectable errors in a readable object. Unreadable JSON uses errors[&quot;$&quot;]. Read the body after auth/lookup/preconditions and document it explicitly in OpenAPI.</td>
+</tr>
+<tr>
+<td>Normalization</td>
+<td>Trim the external ID and preserve case. Use decimal without double. Compare documents as a set only for replay. Reject 1.230 and 1e-3. Chapters 02 and 03 describe the range accepted without rounding.</td>
+</tr>
+<tr>
+<td>Documents</td>
+<td>Missing/null documents in intake default to []. Append requires a nonempty array. If 20 entries have been added but the set is still incomplete, no more can be added or removed; Cancel remains available.</td>
+</tr>
+<tr>
+<td>If-Match</td>
+<td>One strong ETag. Weak, invalid, list, and wildcard values return 412 in this application. This is not a general HTTP conditional-request handler.</td>
+</tr>
+<tr>
+<td>Configuration</td>
+<td>Read settings for new requests. Disabling a country affects replay validation. Deactivation preserves history and filtering for that country.</td>
+</tr>
+<tr>
+<td>Listing</td>
+<td>A strict insert cutoff, not a version of all fields. The tenant row serializes short creates only; reassess that choice under high load.</td>
+</tr>
+<tr>
+<td>Webhook</td>
+<td>Target URL and immutable payload snapshot; SQL claim/lease; up to five confirmed failures; no ordering guarantee. Failed rows remain. Manual replay is a future production improvement.</td>
+</tr>
+<tr>
+<td>Time</td>
+<td>Inject clocks for domain and background tests. The three-year limit is calendar-based; leap-day behavior is part of the contract. SQL rowversion is not a timestamp.</td>
+</tr>
+<tr>
+<td>Scope</td>
+<td>No frontend, generic rule engine, broker, or admin UI. List operating improvements separately and be explicit about mandatory features that were not implemented.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Open at planning time, not blockers to the plan:</strong> actual receipt date; Windows architecture and availability of .NET SDK/Docker Desktop; contents of the existing docs folder. Use a separate <code>DamageAssessmentPlan</code> folder without overwriting existing project files. Check the real path, <code>.git</code>, local instructions, and uncommitted changes before editing. Do not commit or send automatically.</p>
+<h3 id="doc-6-three-interview-questions">Three interview questions</h3>
+<ol>
+<li><strong>Why is a SELECT not enough?</strong> Two clients can both see no row. The unique constraint lives in the shared database, and the short tenant transaction also protects the pagination insert watermark. Replay compares the original snapshot but returns the current record.</li>
+<li><strong>What if the application stops between SQL and HTTP?</strong> The API commits the outbox with the request. Delivery resumes after recovery. If the receiver accepted a payload and the database lost its acknowledgement, the same EventId can arrive again. The service cannot promise exactly-once effects in another system.</li>
+<li><strong>How do you extend the service?</strong> A country needs data in Country and CorporationCountry, then smoke tests for currency and threshold without changing auth/tenant isolation. A routing rule changes the pure rule order and reason, with unit and integration coverage. A new status requires the transition table, CAS and terminal-state checks, history, webhook payload, OpenAPI, and the test matrix.</li>
+</ol>
+<h3 id="doc-6-primary-technical-references">Primary technical references</h3>
+<ul>
+<li><a href="https://learn.microsoft.com/en-us/aspnet/core/fundamentals/minimal-apis/parameter-binding?view=aspnetcore-10.0#binding-failures">ASP.NET Core: Minimal API parameter binding</a>: why a binding error can return 400 before the required checks.</li>
+<li><a href="https://www.rfc-editor.org/rfc/rfc9457.html#section-3">RFC 9457, Problem Details</a>, <a href="https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1">RFC 9110, If-Match</a>, and <a href="https://www.rfc-editor.org/rfc/rfc6585.html#section-3">RFC 6585, 428</a>.</li>
+<li><a href="https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core">.NET support policy</a> and <a href="https://learn.microsoft.com/en-us/sql/linux/install-upgrade/quickstart-install-docker">SQL Server container requirements</a>.</li>
+<li><a href="https://learn.microsoft.com/en-us/ef/core/saving/concurrency">EF Core optimistic concurrency</a>, <a href="https://learn.microsoft.com/en-us/ef/core/saving/transactions">transactions</a>, <a href="https://learn.microsoft.com/en-us/ef/core/miscellaneous/collations-and-case-sensitivity">collations</a>, and <a href="https://learn.microsoft.com/en-us/sql/relational-databases/indexes/create-unique-indexes">SQL Server unique indexes</a>.</li>
+<li><a href="https://learn.microsoft.com/en-us/ef/core/querying/pagination">Keyset pagination</a> and <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-table-transact-sql-identity-property">SQL Server IDENTITY guarantees</a>. The tenant watermark is a project design decision.</li>
+<li><a href="https://docs.docker.com/compose/how-tos/startup-order/">Compose startup order</a> and <a href="https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying">applying EF migrations</a>.</li>
+<li><a href="https://learn.microsoft.com/en-us/dotnet/api/system.net.http.httpclienthandler.allowautoredirect">HTTP redirect handling</a>, <a href="https://learn.microsoft.com/en-us/dotnet/core/resilience/http-resilience">HTTP retry handlers</a>, and <a href="https://learn.microsoft.com/en-us/ef/core/saving/execute-insert-update-delete#concurrency-control-and-rows-affected">ExecuteUpdate/affected rows</a>.</li>
+<li><a href="https://dotnet.testcontainers.org/modules/mssql/">SQL Server Testcontainers</a>, <a href="https://learn.microsoft.com/en-us/aspnet/core/test/integration-tests">ASP.NET Core integration tests</a>, and <a href="https://learn.microsoft.com/en-us/dotnet/core/extensions/timeprovider-testing">FakeTimeProvider</a>.</li>
+</ul>
+<h3 id="doc-6-ai-use-log">AI use log</h3>
+<p>Four AI agents independently read the full task during planning. Worcer consolidated their recommendations into the documents and diagrams. This describes the planning process, not proof that the service works.</p>
+<p>Assignments:</p>
+<ol>
+<li>API: map inputs and outputs, validation and normalization, tenant scope, routing and state matrices, ambiguities, and choices for a 6–8 hour time box.</li>
+<li>Persistence: design SQL Server/EF Core, migrations and seed, Compose, idempotency, ETag/CAS, transactional boundaries, and verification criteria.</li>
+<li>Notifications: separate requirements from design choices for outbox durability, claims/retries, audit, and failure modes.</li>
+<li>QA: trace requirements to pages, make a matrix, design negative and concurrency scenarios, identify the critical path, and prepare an interview checklist.</li>
+</ol>
+<p>A real early drafting error shortened a status to <code>Waiting</code>. Checking the summary against the task's state table (p. 6) identified the exact name <code>AwaitingDocuments</code>. The summary, matrix, and diagram were corrected. This was caught in design review, not by executing the application. Later implementation-stage examples are recorded in the <a href="../../README.md">project README</a>. Do not publish third-party task material or secrets without permission.</p>
+</section>
+<div id="diagrams"><div class="diagram-intro"><h2>Architecture diagrams</h2><p>Print this page for a seven-page diagram-only atlas, or download the editable sources below.</p></div>
+<figure id="01-context"><div class="figure-series"><span>DAMAGE ASSESSMENT INTAKE SERVICE</span><span>ARCHITECTURE ATLAS / 01 OF 07</span></div><h3>01. Context and components</h3><div class="viz"><svg role="img" aria-label="Context and components" width="1461pt" height="195pt"
+ viewBox="0.00 0.00 1460.68 194.68" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="01-context-graph0" class="graph" transform="scale(1 1) rotate(0) translate(15.84 178.84)">
+<title>G</title>
+<!-- A -->
+<g id="01-context-node1" class="node">
+<title>A</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M60,-163C60,-163 12,-163 12,-163 6,-163 0,-157 0,-151 0,-151 0,-139 0,-139 0,-133 6,-127 12,-127 12,-127 60,-127 60,-127 66,-127 72,-133 72,-139 72,-139 72,-151 72,-151 72,-157 66,-163 60,-163"/>
+<text text-anchor="middle" x="36" y="-142.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Insurer A</text>
+</g>
+<!-- API -->
+<g id="01-context-node3" class="node">
+<title>API</title>
+<path fill="#dceeff" stroke="#6e829b" d="M384,-125C384,-125 188,-125 188,-125 182,-125 176,-119 176,-113 176,-113 176,-97 176,-97 176,-91 182,-85 188,-85 188,-85 384,-85 384,-85 390,-85 396,-91 396,-97 396,-97 396,-113 396,-113 396,-119 390,-125 384,-125"/>
+<text text-anchor="middle" x="286" y="-108.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">ASP.NET Core API × N</text>
+<text text-anchor="middle" x="286" y="-96.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">X&#45;Api&#45;Key → tenant · HTTP · Domain</text>
+</g>
+<!-- A&#45;&gt;API -->
+<g id="01-context-edge1" class="edge">
+<title>A&#45;&gt;API</title>
+<path fill="none" stroke="#49627a" d="M72.01,-139.35C97.37,-135.26 133.24,-129.48 168.33,-123.82"/>
+<polygon fill="#49627a" stroke="#49627a" points="169,-126.3 175.8,-122.61 168.18,-121.25 169,-126.3"/>
+<text text-anchor="middle" x="124" y="-136.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">X&#45;Api&#45;Key A</text>
+</g>
+<!-- B -->
+<g id="01-context-node2" class="node">
+<title>B</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M60,-82C60,-82 12,-82 12,-82 6,-82 0,-76 0,-70 0,-70 0,-58 0,-58 0,-52 6,-46 12,-46 12,-46 60,-46 60,-46 66,-46 72,-52 72,-58 72,-58 72,-70 72,-70 72,-76 66,-82 60,-82"/>
+<text text-anchor="middle" x="36" y="-61.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Insurer B</text>
+</g>
+<!-- B&#45;&gt;API -->
+<g id="01-context-edge2" class="edge">
+<title>B&#45;&gt;API</title>
+<path fill="none" stroke="#49627a" d="M72.01,-69.79C97.37,-73.98 133.24,-79.91 168.33,-85.71"/>
+<polygon fill="#49627a" stroke="#49627a" points="168.18,-88.28 175.8,-86.95 169.01,-83.23 168.18,-88.28"/>
+<text text-anchor="middle" x="124" y="-84.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">X&#45;Api&#45;Key B</text>
+</g>
+<!-- DB -->
+<g id="01-context-node4" class="node">
+<title>DB</title>
+<path fill="#e8e4ff" stroke="#6e829b" d="M775,-72.5C775,-75.26 727.71,-77.5 669.5,-77.5 611.29,-77.5 564,-75.26 564,-72.5 564,-72.5 564,-27.5 564,-27.5 564,-24.74 611.29,-22.5 669.5,-22.5 727.71,-22.5 775,-24.74 775,-27.5 775,-27.5 775,-72.5 775,-72.5"/>
+<path fill="none" stroke="#6e829b" d="M775,-72.5C775,-69.74 727.71,-67.5 669.5,-67.5 611.29,-67.5 564,-69.74 564,-72.5"/>
+<text text-anchor="middle" x="669.5" y="-53.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Shared SQL Server</text>
+<text text-anchor="middle" x="669.5" y="-41.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Config · Requests · Audit · Outbox</text>
+</g>
+<!-- API&#45;&gt;DB -->
+<g id="01-context-edge3" class="edge">
+<title>API&#45;&gt;DB</title>
+<path fill="none" stroke="#49627a" d="M396.07,-89.28C446.34,-82.03 505.93,-73.44 556.55,-66.14"/>
+<polygon fill="#49627a" stroke="#49627a" points="557.09,-68.64 563.95,-65.07 556.36,-63.59 557.09,-68.64"/>
+<text text-anchor="middle" x="480" y="-86.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">Tenant&#45;scoped operations</text>
+</g>
+<!-- W -->
+<g id="01-context-node5" class="node">
+<title>W</title>
+<path fill="#e4f6ef" stroke="#6e829b" d="M1135,-70C1135,-70 942,-70 942,-70 936,-70 930,-64 930,-58 930,-58 930,-42 930,-42 930,-36 936,-30 942,-30 942,-30 1135,-30 1135,-30 1141,-30 1147,-36 1147,-42 1147,-42 1147,-58 1147,-58 1147,-64 1141,-70 1135,-70"/>
+<text text-anchor="middle" x="1038.5" y="-53.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">BackgroundService in every replica</text>
+<text text-anchor="middle" x="1038.5" y="-41.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">poll · lease · retry</text>
+</g>
+<!-- DB&#45;&gt;W -->
+<g id="01-context-edge5" class="edge">
+<title>DB&#45;&gt;W</title>
+<path fill="none" stroke="#49627a" d="M775.18,-50C821.13,-50 875.22,-50 922.32,-50"/>
+<polygon fill="#49627a" stroke="#49627a" points="922.51,-52.56 929.81,-50 922.51,-47.45 922.51,-52.56"/>
+<text text-anchor="middle" x="852.5" y="-52.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">Committed outbox</text>
+</g>
+<!-- W&#45;&gt;DB -->
+<g id="01-context-edge6" class="edge">
+<title>W&#45;&gt;DB</title>
+<path fill="none" stroke="#49627a" d="M929.83,-31.59C921.11,-30.55 912.42,-29.66 904,-29 858.36,-25.43 846.63,-25.35 801,-29 794.92,-29.49 788.69,-30.1 782.41,-30.8"/>
+<polygon fill="#49627a" stroke="#49627a" points="781.98,-28.28 775.03,-31.67 782.58,-33.36 781.98,-28.28"/>
+<text text-anchor="middle" x="852.5" y="-31.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">Claim / finish via token</text>
+</g>
+<!-- H -->
+<g id="01-context-node6" class="node">
+<title>H</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M1417,-70C1417,-70 1295,-70 1295,-70 1289,-70 1283,-64 1283,-58 1283,-58 1283,-42 1283,-42 1283,-36 1289,-30 1295,-30 1295,-30 1417,-30 1417,-30 1423,-30 1429,-36 1429,-42 1429,-42 1429,-58 1429,-58 1429,-64 1423,-70 1417,-70"/>
+<text text-anchor="middle" x="1356" y="-53.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Tenant&#45;configured URL</text>
+<text text-anchor="middle" x="1356" y="-41.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Receiver A or B</text>
+</g>
+<!-- W&#45;&gt;H -->
+<g id="01-context-edge7" class="edge">
+<title>W&#45;&gt;H</title>
+<path fill="none" stroke="#49627a" d="M1147.19,-50C1189.2,-50 1236.49,-50 1275.33,-50"/>
+<polygon fill="#49627a" stroke="#49627a" points="1275.68,-52.56 1282.98,-50 1275.68,-47.45 1275.68,-52.56"/>
+<text text-anchor="middle" x="1215" y="-52.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">POST with eventId</text>
+</g>
+<!-- M -->
+<g id="01-context-node7" class="node">
+<title>M</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M357,-40C357,-40 215,-40 215,-40 209,-40 203,-34 203,-28 203,-28 203,-12 203,-12 203,-6 209,0 215,0 215,0 357,0 357,0 363,0 369,-6 369,-12 369,-12 369,-28 369,-28 369,-34 363,-40 357,-40"/>
+<text text-anchor="middle" x="286" y="-23.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Compose migrator</text>
+<text text-anchor="middle" x="286" y="-11.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">versioned schema + seed</text>
+</g>
+<!-- M&#45;&gt;DB -->
+<g id="01-context-edge4" class="edge">
+<title>M&#45;&gt;DB</title>
+<path fill="none" stroke="#49627a" d="M369.16,-18.7C418.28,-18.74 481.85,-20.2 538,-26 544.01,-26.62 550.16,-27.37 556.36,-28.2"/>
+<polygon fill="#49627a" stroke="#49627a" points="556.06,-30.74 563.65,-29.23 556.78,-25.68 556.06,-30.74"/>
+<text text-anchor="middle" x="480" y="-28.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">Before API startup</text>
+</g>
+</g>
+</svg></div><figcaption>All API replicas share one SQL Server. A worker runs in each replica and sends an event to the configured endpoint for its insurer only after the transaction commits.<span class="figure-links"><a href="diagrams/01-context.svg">SVG</a> / <a href="diagrams/01-context.dot">DOT</a></span></figcaption></figure>
+<figure id="02-request-flow"><div class="figure-series"><span>DAMAGE ASSESSMENT INTAKE SERVICE</span><span>ARCHITECTURE ATLAS / 02 OF 07</span></div><h3>02. Creation and equivalent retries</h3><div class="viz"><svg role="img" aria-label="Creation and equivalent retries" width="766pt" height="858pt"
+ viewBox="0.00 0.00 765.68 857.68" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="02-request-flow-graph0" class="graph" transform="scale(1 1) rotate(0) translate(15.84 841.84)">
+<title>G</title>
+<!-- a -->
+<g id="02-request-flow-node1" class="node">
+<title>a</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M526.5,-826C526.5,-826 353.5,-826 353.5,-826 347.5,-826 341.5,-820 341.5,-814 341.5,-814 341.5,-802 341.5,-802 341.5,-796 347.5,-790 353.5,-790 353.5,-790 526.5,-790 526.5,-790 532.5,-790 538.5,-796 538.5,-802 538.5,-802 538.5,-814 538.5,-814 538.5,-820 532.5,-826 526.5,-826"/>
+<text text-anchor="middle" x="440" y="-805.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">POST /api/assessment&#45;requests</text>
+</g>
+<!-- b -->
+<g id="02-request-flow-node2" class="node">
+<title>b</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M501.5,-737C501.5,-737 378.5,-737 378.5,-737 372.5,-737 366.5,-731 366.5,-725 366.5,-725 366.5,-713 366.5,-713 366.5,-707 372.5,-701 378.5,-701 378.5,-701 501.5,-701 501.5,-701 507.5,-701 513.5,-707 513.5,-713 513.5,-713 513.5,-725 513.5,-725 513.5,-731 507.5,-737 501.5,-737"/>
+<text text-anchor="middle" x="440" y="-716.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Recognized X&#45;Api&#45;Key?</text>
+</g>
+<!-- a&#45;&gt;b -->
+<g id="02-request-flow-edge1" class="edge">
+<title>a&#45;&gt;b</title>
+<path fill="none" stroke="#49627a" d="M440,-789.81C440,-776.94 440,-759.15 440,-744.75"/>
+<polygon fill="#49627a" stroke="#49627a" points="442.56,-744.45 440,-737.15 437.45,-744.45 442.56,-744.45"/>
+</g>
+<!-- c -->
+<g id="02-request-flow-node3" class="node">
+<title>c</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M424.5,-639C424.5,-639 237.5,-639 237.5,-639 231.5,-639 225.5,-633 225.5,-627 225.5,-627 225.5,-611 225.5,-611 225.5,-605 231.5,-599 237.5,-599 237.5,-599 424.5,-599 424.5,-599 430.5,-599 436.5,-605 436.5,-611 436.5,-611 436.5,-627 436.5,-627 436.5,-633 430.5,-639 424.5,-639"/>
+<text text-anchor="middle" x="331" y="-622.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Validate against current DB config</text>
+<text text-anchor="middle" x="331" y="-610.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Normalize original input</text>
+</g>
+<!-- b&#45;&gt;c -->
+<g id="02-request-flow-edge3" class="edge">
+<title>b&#45;&gt;c</title>
+<path fill="none" stroke="#49627a" d="M421.01,-700.93C403.58,-685.26 377.57,-661.87 357.98,-644.26"/>
+<polygon fill="#49627a" stroke="#49627a" points="359.52,-642.2 352.38,-639.22 356.1,-646 359.52,-642.2"/>
+<text text-anchor="middle" x="401" y="-667.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">yes</text>
+</g>
+<!-- x -->
+<g id="02-request-flow-node12" class="node">
+<title>x</title>
+<path fill="#ffede8" stroke="#6e829b" d="M604,-637C604,-637 494,-637 494,-637 488,-637 482,-631 482,-625 482,-625 482,-613 482,-613 482,-607 488,-601 494,-601 494,-601 604,-601 604,-601 610,-601 616,-607 616,-613 616,-613 616,-625 616,-625 616,-631 610,-637 604,-637"/>
+<text text-anchor="middle" x="549" y="-616.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">401 Problem Details</text>
+</g>
+<!-- b&#45;&gt;x -->
+<g id="02-request-flow-edge2" class="edge">
+<title>b&#45;&gt;x</title>
+<path fill="none" stroke="#49627a" d="M458.99,-700.93C477.08,-684.66 504.44,-660.07 524.24,-642.26"/>
+<polygon fill="#49627a" stroke="#49627a" points="526.15,-643.98 529.87,-637.2 522.73,-640.18 526.15,-643.98"/>
+<text text-anchor="middle" x="504" y="-667.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">no</text>
+</g>
+<!-- d -->
+<g id="02-request-flow-node4" class="node">
+<title>d</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M326.5,-535C326.5,-535 95.5,-535 95.5,-535 89.5,-535 83.5,-529 83.5,-523 83.5,-523 83.5,-511 83.5,-511 83.5,-505 89.5,-499 95.5,-499 95.5,-499 326.5,-499 326.5,-499 332.5,-499 338.5,-505 338.5,-511 338.5,-511 338.5,-523 338.5,-523 338.5,-529 332.5,-535 326.5,-535"/>
+<text text-anchor="middle" x="211" y="-514.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Found (tenant, trimmed externalOrderId)?</text>
+</g>
+<!-- c&#45;&gt;d -->
+<g id="02-request-flow-edge5" class="edge">
+<title>c&#45;&gt;d</title>
+<path fill="none" stroke="#49627a" d="M308.15,-598.96C288.01,-582.17 258.66,-557.72 237.5,-540.08"/>
+<polygon fill="#49627a" stroke="#49627a" points="239.01,-538.01 231.76,-535.3 235.74,-541.94 239.01,-538.01"/>
+<text text-anchor="middle" x="286" y="-565.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">valid</text>
+</g>
+<!-- y -->
+<g id="02-request-flow-node13" class="node">
+<title>y</title>
+<path fill="#ffede8" stroke="#6e829b" d="M506,-537C506,-537 396,-537 396,-537 390,-537 384,-531 384,-525 384,-525 384,-509 384,-509 384,-503 390,-497 396,-497 396,-497 506,-497 506,-497 512,-497 518,-503 518,-509 518,-509 518,-525 518,-525 518,-531 512,-537 506,-537"/>
+<text text-anchor="middle" x="451" y="-520.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">400 Problem Details</text>
+<text text-anchor="middle" x="451" y="-508.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">All available errors</text>
+</g>
+<!-- c&#45;&gt;y -->
+<g id="02-request-flow-edge4" class="edge">
+<title>c&#45;&gt;y</title>
+<path fill="none" stroke="#49627a" d="M353.85,-598.96C373.25,-582.79 401.18,-559.52 422.12,-542.07"/>
+<polygon fill="#49627a" stroke="#49627a" points="423.85,-543.95 427.82,-537.31 420.58,-540.02 423.85,-543.95"/>
+<text text-anchor="middle" x="408.5" y="-565.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">errors</text>
+</g>
+<!-- e -->
+<g id="02-request-flow-node5" class="node">
+<title>e</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M341.5,-138C341.5,-138 58.5,-138 58.5,-138 52.5,-138 46.5,-132 46.5,-126 46.5,-126 46.5,-110 46.5,-110 46.5,-104 52.5,-98 58.5,-98 58.5,-98 341.5,-98 341.5,-98 347.5,-98 353.5,-104 353.5,-110 353.5,-110 353.5,-126 353.5,-126 353.5,-132 347.5,-138 341.5,-138"/>
+<text text-anchor="middle" x="200" y="-121.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Compare with the original request snapshot</text>
+<text text-anchor="middle" x="200" y="-109.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Compare documents as a set; amount as a number</text>
+</g>
+<!-- d&#45;&gt;e -->
+<g id="02-request-flow-edge6" class="edge">
+<title>d&#45;&gt;e</title>
+<path fill="none" stroke="#49627a" d="M200.78,-498.97C190.14,-479.58 175,-446.63 175,-416 175,-416 175,-416 175,-210 175,-187.64 182.11,-163.25 188.74,-145.36"/>
+<polygon fill="#49627a" stroke="#49627a" points="191.29,-145.84 191.54,-138.11 186.53,-144 191.29,-145.84"/>
+<text text-anchor="middle" x="183" y="-310.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">yes</text>
+</g>
+<!-- h -->
+<g id="02-request-flow-node8" class="node">
+<title>h</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M448.5,-435C448.5,-435 265.5,-435 265.5,-435 259.5,-435 253.5,-429 253.5,-423 253.5,-423 253.5,-407 253.5,-407 253.5,-401 259.5,-395 265.5,-395 265.5,-395 448.5,-395 448.5,-395 454.5,-395 460.5,-401 460.5,-407 460.5,-407 460.5,-423 460.5,-423 460.5,-429 454.5,-435 448.5,-435"/>
+<text text-anchor="middle" x="357" y="-418.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">One TX: increment LastIntakeSeq</text>
+<text text-anchor="middle" x="357" y="-406.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Recheck key under tenant lock</text>
+</g>
+<!-- d&#45;&gt;h -->
+<g id="02-request-flow-edge9" class="edge">
+<title>d&#45;&gt;h</title>
+<path fill="none" stroke="#49627a" d="M236.1,-498.81C260.1,-482.37 296.47,-457.46 323.05,-439.25"/>
+<polygon fill="#49627a" stroke="#49627a" points="324.67,-441.24 329.25,-435.01 321.78,-437.03 324.67,-441.24"/>
+<text text-anchor="middle" x="295" y="-463.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">no</text>
+</g>
+<!-- f -->
+<g id="02-request-flow-node6" class="node">
+<title>f</title>
+<path fill="#e4f6ef" stroke="#6e829b" d="M168,-36C168,-36 12,-36 12,-36 6,-36 0,-30 0,-24 0,-24 0,-12 0,-12 0,-6 6,0 12,0 12,0 168,0 168,0 174,0 180,-6 180,-12 180,-12 180,-24 180,-24 180,-30 174,-36 168,-36"/>
+<text text-anchor="middle" x="90" y="-15.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">200 + current DTO and ETag</text>
+</g>
+<!-- e&#45;&gt;f -->
+<g id="02-request-flow-edge7" class="edge">
+<title>e&#45;&gt;f</title>
+<path fill="none" stroke="#49627a" d="M178.53,-97.87C160.28,-81.62 134.08,-58.27 114.91,-41.2"/>
+<polygon fill="#49627a" stroke="#49627a" points="116.36,-39.06 109.21,-36.11 112.96,-42.88 116.36,-39.06"/>
+<text text-anchor="middle" x="173" y="-64.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">equivalent</text>
+</g>
+<!-- g -->
+<g id="02-request-flow-node7" class="node">
+<title>g</title>
+<path fill="#ffede8" stroke="#6e829b" d="M385,-36C385,-36 237,-36 237,-36 231,-36 225,-30 225,-24 225,-24 225,-12 225,-12 225,-6 231,0 237,0 237,0 385,0 385,0 391,0 397,-6 397,-12 397,-12 397,-24 397,-24 397,-30 391,-36 385,-36"/>
+<text text-anchor="middle" x="311" y="-15.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">409 external_order_conflict</text>
+</g>
+<!-- e&#45;&gt;g -->
+<g id="02-request-flow-edge8" class="edge">
+<title>e&#45;&gt;g</title>
+<path fill="none" stroke="#49627a" d="M221.67,-97.87C240.08,-81.62 266.52,-58.27 285.86,-41.2"/>
+<polygon fill="#49627a" stroke="#49627a" points="287.84,-42.86 291.62,-36.11 284.45,-39.03 287.84,-42.86"/>
+<text text-anchor="middle" x="282.5" y="-64.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">different</text>
+</g>
+<!-- r -->
+<g id="02-request-flow-node9" class="node">
+<title>r</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M477,-231C477,-231 255,-231 255,-231 249,-231 243,-225 243,-219 243,-219 243,-203 243,-203 243,-197 249,-191 255,-191 255,-191 477,-191 477,-191 483,-191 489,-197 489,-203 489,-203 489,-219 489,-219 489,-225 483,-231 477,-231"/>
+<text text-anchor="middle" x="366" y="-214.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">ROLLBACK: reverse sequence increment</text>
+<text text-anchor="middle" x="366" y="-202.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Read winner on unique index conflict</text>
+</g>
+<!-- h&#45;&gt;r -->
+<g id="02-request-flow-edge10" class="edge">
+<title>h&#45;&gt;r</title>
+<path fill="none" stroke="#49627a" d="M357.85,-395C359.46,-358.83 362.97,-280.02 364.81,-238.62"/>
+<polygon fill="#49627a" stroke="#49627a" points="367.38,-238.51 365.15,-231.1 362.27,-238.28 367.38,-238.51"/>
+<text text-anchor="middle" x="411" y="-310.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">winner already exists</text>
+</g>
+<!-- i -->
+<g id="02-request-flow-node10" class="node">
+<title>i</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M670,-333C670,-333 510,-333 510,-333 504,-333 498,-327 498,-321 498,-321 498,-305 498,-305 498,-299 504,-293 510,-293 510,-293 670,-293 670,-293 676,-293 682,-299 682,-305 682,-305 682,-321 682,-321 682,-327 676,-333 670,-333"/>
+<text text-anchor="middle" x="590" y="-316.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">First matching rule → request</text>
+<text text-anchor="middle" x="590" y="-304.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">+ Created audit + Outbox</text>
+</g>
+<!-- h&#45;&gt;i -->
+<g id="02-request-flow-edge12" class="edge">
+<title>h&#45;&gt;i</title>
+<path fill="none" stroke="#49627a" d="M401.37,-394.96C440.52,-378.15 497.58,-353.66 538.69,-336.02"/>
+<polygon fill="#49627a" stroke="#49627a" points="539.69,-338.37 545.4,-333.14 537.68,-333.68 539.69,-338.37"/>
+<text text-anchor="middle" x="490.5" y="-361.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">new</text>
+</g>
+<!-- r&#45;&gt;e -->
+<g id="02-request-flow-edge11" class="edge">
+<title>r&#45;&gt;e</title>
+<path fill="none" stroke="#49627a" d="M331.2,-190.92C304.97,-176.55 268.92,-156.78 241.24,-141.61"/>
+<polygon fill="#49627a" stroke="#49627a" points="242.38,-139.32 234.75,-138.05 239.93,-143.8 242.38,-139.32"/>
+</g>
+<!-- i&#45;&gt;r -->
+<g id="02-request-flow-edge14" class="edge">
+<title>i&#45;&gt;r</title>
+<path fill="none" stroke="#49627a" stroke-dasharray="5,2" d="M538.34,-292.97C518.37,-285.31 495.46,-276.14 475,-267 452.74,-257.06 428.49,-244.95 408.52,-234.63"/>
+<polygon fill="#49627a" stroke="#49627a" points="409.58,-232.3 401.92,-231.2 407.22,-236.83 409.58,-232.3"/>
+<text text-anchor="middle" x="537" y="-259.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">tenant + key index conflict</text>
+</g>
+<!-- j -->
+<g id="02-request-flow-node11" class="node">
+<title>j</title>
+<path fill="#e4f6ef" stroke="#6e829b" d="M722,-229C722,-229 546,-229 546,-229 540,-229 534,-223 534,-217 534,-217 534,-205 534,-205 534,-199 540,-193 546,-193 546,-193 722,-193 722,-193 728,-193 734,-199 734,-205 734,-205 734,-217 734,-217 734,-223 728,-229 722,-229"/>
+<text text-anchor="middle" x="634" y="-208.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">COMMIT → 201 · Location · ETag</text>
+</g>
+<!-- i&#45;&gt;j -->
+<g id="02-request-flow-edge13" class="edge">
+<title>i&#45;&gt;j</title>
+<path fill="none" stroke="#49627a" d="M598.48,-292.72C605.56,-276.63 615.69,-253.61 623.32,-236.27"/>
+<polygon fill="#49627a" stroke="#49627a" points="625.82,-236.93 626.42,-229.22 621.14,-234.87 625.82,-236.93"/>
+</g>
+</g>
+</svg></div><figcaption>Authentication and validation precede the idempotency lookup. A losing transaction does not advance the sequence. An equivalent request returns the current data and ETag.<span class="figure-links"><a href="diagrams/02-request-flow.svg">SVG</a> / <a href="diagrams/02-request-flow.dot">DOT</a></span></figcaption></figure>
+<figure id="03-lifecycle"><div class="figure-series"><span>DAMAGE ASSESSMENT INTAKE SERVICE</span><span>ARCHITECTURE ATLAS / 03 OF 07</span></div><h3>03. Request lifecycle</h3><div class="viz"><svg role="img" aria-label="Request lifecycle" width="1131pt" height="312pt"
+ viewBox="0.00 0.00 1130.68 311.68" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="03-lifecycle-graph0" class="graph" transform="scale(1 1) rotate(0) translate(15.84 295.84)">
+<title>G</title>
+<!-- start -->
+<g id="03-lifecycle-node1" class="node">
+<title>start</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M162.5,-174C162.5,-174 94.5,-174 94.5,-174 88.5,-174 82.5,-168 82.5,-162 82.5,-162 82.5,-150 82.5,-150 82.5,-144 88.5,-138 94.5,-138 94.5,-138 162.5,-138 162.5,-138 168.5,-138 174.5,-144 174.5,-150 174.5,-150 174.5,-162 174.5,-162 174.5,-168 168.5,-174 162.5,-174"/>
+<text text-anchor="middle" x="128.5" y="-153.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">New request</text>
+</g>
+<!-- aw -->
+<g id="03-lifecycle-node2" class="node">
+<title>aw</title>
+<path fill="#fff3db" stroke="#6e829b" d="M461,-215C461,-215 354,-215 354,-215 348,-215 342,-209 342,-203 342,-203 342,-187 342,-187 342,-181 348,-175 354,-175 354,-175 461,-175 461,-175 467,-175 473,-181 473,-187 473,-187 473,-203 473,-203 473,-209 467,-215 461,-215"/>
+<text text-anchor="middle" x="407.5" y="-198.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">AwaitingDocuments</text>
+<text text-anchor="middle" x="407.5" y="-186.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">ManualReview</text>
+</g>
+<!-- start&#45;&gt;aw -->
+<g id="03-lifecycle-edge1" class="edge">
+<title>start&#45;&gt;aw</title>
+<path fill="none" stroke="#49627a" d="M174.62,-162.35C217.87,-168.44 283.86,-177.73 334.4,-184.85"/>
+<polygon fill="#49627a" stroke="#49627a" points="334.16,-187.39 341.74,-185.88 334.87,-182.33 334.16,-187.39"/>
+<text text-anchor="middle" x="299.5" y="-183.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">Manual</text>
+</g>
+<!-- op -->
+<g id="03-lifecycle-node3" class="node">
+<title>op</title>
+<path fill="#dceeff" stroke="#6e829b" d="M755,-138C755,-138 725,-138 725,-138 719,-138 713,-132 713,-126 713,-126 713,-114 713,-114 713,-108 719,-102 725,-102 725,-102 755,-102 755,-102 761,-102 767,-108 767,-114 767,-114 767,-126 767,-126 767,-132 761,-138 755,-138"/>
+<text text-anchor="middle" x="740" y="-117.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Open</text>
+</g>
+<!-- start&#45;&gt;op -->
+<g id="03-lifecycle-edge2" class="edge">
+<title>start&#45;&gt;op</title>
+<path fill="none" stroke="#49627a" d="M174.68,-153.19C217.7,-150.53 284.26,-146.44 342,-143 476.71,-134.98 637.16,-125.8 705.5,-121.9"/>
+<polygon fill="#49627a" stroke="#49627a" points="705.84,-124.44 712.99,-121.48 705.55,-119.34 705.84,-124.44"/>
+<text text-anchor="middle" x="407.5" y="-145.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">Expert / Automatic</text>
+</g>
+<!-- aw&#45;&gt;aw -->
+<g id="03-lifecycle-edge3" class="edge">
+<title>aw&#45;&gt;aw</title>
+<path fill="none" stroke="#49627a" d="M391.85,-215.3C382.35,-236.38 387.57,-260 407.5,-260 425.25,-260 431.33,-241.26 425.74,-222.27"/>
+<polygon fill="#49627a" stroke="#49627a" points="428.09,-221.25 423.15,-215.3 423.3,-223.03 428.09,-221.25"/>
+<text text-anchor="middle" x="407.5" y="-272.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">documents incomplete</text>
+<text text-anchor="middle" x="407.5" y="-262.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">no event</text>
+</g>
+<!-- aw&#45;&gt;op -->
+<g id="03-lifecycle-edge4" class="edge">
+<title>aw&#45;&gt;op</title>
+<path fill="none" stroke="#49627a" d="M473.03,-188.43C530.26,-181.43 615.61,-168.1 687,-145 693.37,-142.94 699.96,-140.25 706.21,-137.4"/>
+<polygon fill="#49627a" stroke="#49627a" points="707.34,-139.7 712.85,-134.27 705.16,-135.08 707.34,-139.7"/>
+<text text-anchor="middle" x="593" y="-196.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">documents complete → AutomaticReview</text>
+<text text-anchor="middle" x="593" y="-186.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">no re&#45;evaluation of rules 1–3</text>
+</g>
+<!-- ca -->
+<g id="03-lifecycle-node6" class="node">
+<title>ca</title>
+<path fill="#ffede8" stroke="#6e829b" d="M1084,-186C1084,-186 1032,-186 1032,-186 1026,-186 1020,-180 1020,-174 1020,-174 1020,-158 1020,-158 1020,-152 1026,-146 1032,-146 1032,-146 1084,-146 1084,-146 1090,-146 1096,-152 1096,-158 1096,-158 1096,-174 1096,-174 1096,-180 1090,-186 1084,-186"/>
+<text text-anchor="middle" x="1058" y="-169.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Cancelled</text>
+<text text-anchor="middle" x="1058" y="-157.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Terminal</text>
+</g>
+<!-- aw&#45;&gt;ca -->
+<g id="03-lifecycle-edge9" class="edge">
+<title>aw&#45;&gt;ca</title>
+<path fill="none" stroke="#49627a" d="M473.47,-211.13C482.01,-212.73 490.68,-214.09 499,-215 716.73,-238.77 776.34,-230.5 991,-187 998.07,-185.57 1005.45,-183.65 1012.61,-181.56"/>
+<polygon fill="#49627a" stroke="#49627a" points="1013.43,-183.98 1019.68,-179.42 1011.95,-179.09 1013.43,-183.98"/>
+<text text-anchor="middle" x="808.5" y="-223.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">Cancel</text>
+</g>
+<!-- op&#45;&gt;op -->
+<g id="03-lifecycle-edge5" class="edge">
+<title>op&#45;&gt;op</title>
+<path fill="none" stroke="#49627a" d="M730.64,-138.06C724,-158.88 727.12,-183 740,-183 751.37,-183 755.14,-164.2 751.29,-145.47"/>
+<polygon fill="#49627a" stroke="#49627a" points="753.67,-144.48 749.36,-138.06 748.73,-145.77 753.67,-144.48"/>
+<text text-anchor="middle" x="740" y="-195.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">documents</text>
+<text text-anchor="middle" x="740" y="-185.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">no event</text>
+</g>
+<!-- ir -->
+<g id="03-lifecycle-node4" class="node">
+<title>ir</title>
+<path fill="#dceeff" stroke="#6e829b" d="M910,-38C910,-38 862,-38 862,-38 856,-38 850,-32 850,-26 850,-26 850,-14 850,-14 850,-8 856,-2 862,-2 862,-2 910,-2 910,-2 916,-2 922,-8 922,-14 922,-14 922,-26 922,-26 922,-32 916,-38 910,-38"/>
+<text text-anchor="middle" x="886" y="-17.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">InReview</text>
+</g>
+<!-- op&#45;&gt;ir -->
+<g id="03-lifecycle-edge7" class="edge">
+<title>op&#45;&gt;ir</title>
+<path fill="none" stroke="#49627a" d="M767.08,-101.89C791.09,-85.22 826.79,-60.42 852.62,-42.49"/>
+<polygon fill="#49627a" stroke="#49627a" points="854.09,-44.57 858.63,-38.31 851.18,-40.38 854.09,-44.57"/>
+<text text-anchor="middle" x="808.5" y="-84.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">Start</text>
+</g>
+<!-- op&#45;&gt;ca -->
+<g id="03-lifecycle-edge10" class="edge">
+<title>op&#45;&gt;ca</title>
+<path fill="none" stroke="#49627a" d="M767.13,-123.8C821.09,-131.66 945.39,-149.75 1012.35,-159.5"/>
+<polygon fill="#49627a" stroke="#49627a" points="1012.24,-162.07 1019.83,-160.59 1012.97,-157.01 1012.24,-162.07"/>
+<text text-anchor="middle" x="886" y="-148.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">Cancel</text>
+</g>
+<!-- ir&#45;&gt;ir -->
+<g id="03-lifecycle-edge6" class="edge">
+<title>ir&#45;&gt;ir</title>
+<path fill="none" stroke="#49627a" d="M875.54,-38.06C868.11,-58.88 871.6,-83 886,-83 898.71,-83 902.92,-64.2 898.62,-45.47"/>
+<polygon fill="#49627a" stroke="#49627a" points="900.96,-44.35 896.46,-38.06 896.05,-45.78 900.96,-44.35"/>
+<text text-anchor="middle" x="886" y="-95.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">documents</text>
+<text text-anchor="middle" x="886" y="-85.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">no event</text>
+</g>
+<!-- cm -->
+<g id="03-lifecycle-node5" class="node">
+<title>cm</title>
+<path fill="#e4f6ef" stroke="#6e829b" d="M1087,-40C1087,-40 1029,-40 1029,-40 1023,-40 1017,-34 1017,-28 1017,-28 1017,-12 1017,-12 1017,-6 1023,0 1029,0 1029,0 1087,0 1087,0 1093,0 1099,-6 1099,-12 1099,-12 1099,-28 1099,-28 1099,-34 1093,-40 1087,-40"/>
+<text text-anchor="middle" x="1058" y="-23.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Completed</text>
+<text text-anchor="middle" x="1058" y="-11.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Terminal</text>
+</g>
+<!-- ir&#45;&gt;cm -->
+<g id="03-lifecycle-edge8" class="edge">
+<title>ir&#45;&gt;cm</title>
+<path fill="none" stroke="#49627a" d="M922.22,-20C947.38,-20 981.52,-20 1009.15,-20"/>
+<polygon fill="#49627a" stroke="#49627a" points="1009.45,-22.56 1016.75,-20 1009.45,-17.45 1009.45,-22.56"/>
+<text text-anchor="middle" x="969.5" y="-22.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">Complete</text>
+</g>
+<!-- ir&#45;&gt;ca -->
+<g id="03-lifecycle-edge11" class="edge">
+<title>ir&#45;&gt;ca</title>
+<path fill="none" stroke="#49627a" d="M908.19,-38.2C938.39,-64.14 993.94,-111.84 1027.96,-141.06"/>
+<polygon fill="#49627a" stroke="#49627a" points="1026.43,-143.12 1033.64,-145.93 1029.76,-139.24 1026.43,-143.12"/>
+<text text-anchor="middle" x="969.5" y="-109.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">Cancel</text>
+</g>
+<!-- legend -->
+<g id="03-lifecycle-node7" class="node">
+<title>legend</title>
+<polygon fill="#f4f7fb" stroke="#6e829b" points="251,-259 0,-259 0,-219 257,-219 257,-253 251,-259"/>
+<polyline fill="none" stroke="#6e829b" points="251,-259 251,-253 "/>
+<polyline fill="none" stroke="#6e829b" points="257,-253 251,-253 "/>
+<text text-anchor="middle" x="128.5" y="-242.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Every successful change: ETag + audit.</text>
+<text text-anchor="middle" x="128.5" y="-230.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Outbox only on creation or status change.</text>
+</g>
+</g>
+</svg></div><figcaption>Completing the required document set moves the request to AutomaticReview without re-evaluating routing rules 1–3. Adding documents without a status change updates the ETag and audit history but emits no event.<span class="figure-links"><a href="diagrams/03-lifecycle.svg">SVG</a> / <a href="diagrams/03-lifecycle.dot">DOT</a></span></figcaption></figure>
+<figure id="04-data-model"><div class="figure-series"><span>DAMAGE ASSESSMENT INTAKE SERVICE</span><span>ARCHITECTURE ATLAS / 04 OF 07</span></div><h3>04. SQL Server entity relationships</h3><div class="viz"><svg role="img" aria-label="SQL Server entity relationships" width="1002pt" height="450pt"
+ viewBox="0.00 0.00 1001.68 449.68" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="04-data-model-graph0" class="graph" transform="scale(1 1) rotate(0) translate(15.84 433.84)">
+<title>G</title>
+<!-- t -->
+<g id="04-data-model-node1" class="node">
+<title>t</title>
+<path fill="#dceeff" stroke="#6e829b" d="M534.5,-418C534.5,-418 381.5,-418 381.5,-418 375.5,-418 369.5,-412 369.5,-406 369.5,-406 369.5,-378 369.5,-378 369.5,-372 375.5,-366 381.5,-366 381.5,-366 534.5,-366 534.5,-366 540.5,-366 546.5,-372 546.5,-378 546.5,-378 546.5,-406 546.5,-406 546.5,-412 540.5,-418 534.5,-418"/>
+<text text-anchor="start" x="380.5" y="-401.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Corporation</text>
+<text text-anchor="start" x="380.5" y="-389.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">PK CorporationId</text>
+<text text-anchor="start" x="380.5" y="-377.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">LastIntakeSeq · WebhookUrl</text>
+</g>
+<!-- k -->
+<g id="04-data-model-node2" class="node">
+<title>k</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M958,-292C958,-292 868,-292 868,-292 862,-292 856,-286 856,-280 856,-280 856,-252 856,-252 856,-246 862,-240 868,-240 868,-240 958,-240 958,-240 964,-240 970,-246 970,-252 970,-252 970,-280 970,-280 970,-286 964,-292 958,-292"/>
+<text text-anchor="start" x="867" y="-275.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">ApiKey</text>
+<text text-anchor="start" x="867" y="-263.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">PK KeyDigest</text>
+<text text-anchor="start" x="867" y="-251.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">FK CorporationId</text>
+</g>
+<!-- t&#45;&gt;k -->
+<g id="04-data-model-edge1" class="edge">
+<title>t&#45;&gt;k</title>
+<path fill="none" stroke="#49627a" d="M546.57,-375.77C623.48,-361.3 737.23,-336.87 833,-304 840.54,-301.41 848.31,-298.35 855.93,-295.11"/>
+<polygon fill="#49627a" stroke="#49627a" points="857.19,-297.35 862.86,-292.09 855.15,-292.66 857.19,-297.35"/>
+<text text-anchor="middle" x="750" y="-332.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">1:N</text>
+</g>
+<!-- cc -->
+<g id="04-data-model-node4" class="node">
+<title>cc</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M208,-292C208,-292 12,-292 12,-292 6,-292 0,-286 0,-280 0,-280 0,-252 0,-252 0,-246 6,-240 12,-240 12,-240 208,-240 208,-240 214,-240 220,-246 220,-252 220,-252 220,-280 220,-280 220,-286 214,-292 208,-292"/>
+<text text-anchor="start" x="11" y="-275.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">CorporationCountry</text>
+<text text-anchor="start" x="11" y="-263.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">PK/FK CorporationId + CountryCode</text>
+<text text-anchor="start" x="11" y="-251.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">IsEnabled · Override</text>
+</g>
+<!-- t&#45;&gt;cc -->
+<g id="04-data-model-edge2" class="edge">
+<title>t&#45;&gt;cc</title>
+<path fill="none" stroke="#49627a" d="M387.58,-365.91C329.56,-345.23 247.39,-315.95 187.51,-294.62"/>
+<polygon fill="#49627a" stroke="#49627a" points="188.05,-292.1 180.32,-292.06 186.34,-296.91 188.05,-292.1"/>
+<text text-anchor="middle" x="313" y="-332.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">1:N</text>
+</g>
+<!-- ex -->
+<g id="04-data-model-node5" class="node">
+<title>ex</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M456.5,-286C456.5,-286 277.5,-286 277.5,-286 271.5,-286 265.5,-280 265.5,-274 265.5,-274 265.5,-258 265.5,-258 265.5,-252 271.5,-246 277.5,-246 277.5,-246 456.5,-246 456.5,-246 462.5,-246 468.5,-252 468.5,-258 468.5,-258 468.5,-274 468.5,-274 468.5,-280 462.5,-286 456.5,-286"/>
+<text text-anchor="start" x="276.5" y="-269.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">CorporationExpertDamageType</text>
+<text text-anchor="start" x="276.5" y="-257.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">PK CorporationId + DamageType</text>
+</g>
+<!-- t&#45;&gt;ex -->
+<g id="04-data-model-edge4" class="edge">
+<title>t&#45;&gt;ex</title>
+<path fill="none" stroke="#49627a" d="M439.58,-365.91C423.89,-344.52 401.44,-313.93 385.67,-292.44"/>
+<polygon fill="#49627a" stroke="#49627a" points="387.59,-290.74 381.21,-286.37 383.47,-293.76 387.59,-290.74"/>
+<text text-anchor="middle" x="425" y="-332.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">1:N</text>
+</g>
+<!-- r -->
+<g id="04-data-model-node6" class="node">
+<title>r</title>
+<path fill="#e8e4ff" stroke="#6e829b" d="M798.5,-304C798.5,-304 525.5,-304 525.5,-304 519.5,-304 513.5,-298 513.5,-292 513.5,-292 513.5,-240 513.5,-240 513.5,-234 519.5,-228 525.5,-228 525.5,-228 798.5,-228 798.5,-228 804.5,-228 810.5,-234 810.5,-240 810.5,-240 810.5,-292 810.5,-292 810.5,-298 804.5,-304 798.5,-304"/>
+<text text-anchor="start" x="524.5" y="-287.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">AssessmentRequest</text>
+<text text-anchor="start" x="524.5" y="-275.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">PK Id; AK CorporationId + Id</text>
+<text text-anchor="start" x="524.5" y="-263.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">UK tenant + externalOrderId (case&#45;sensitive)</text>
+<text text-anchor="start" x="524.5" y="-251.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">UK tenant + IntakeSeq</text>
+<text text-anchor="start" x="524.5" y="-239.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Initial mask · Current docs · Revision · rowversion</text>
+</g>
+<!-- t&#45;&gt;r -->
+<g id="04-data-model-edge5" class="edge">
+<title>t&#45;&gt;r</title>
+<path fill="none" stroke="#49627a" d="M499.28,-365.91C526.56,-349.32 562.96,-327.2 594.41,-308.09"/>
+<polygon fill="#49627a" stroke="#49627a" points="596.13,-310.03 601.04,-304.05 593.47,-305.66 596.13,-310.03"/>
+<text text-anchor="middle" x="561" y="-332.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">1:N</text>
+</g>
+<!-- c -->
+<g id="04-data-model-node3" class="node">
+<title>c</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M184.5,-418C184.5,-418 35.5,-418 35.5,-418 29.5,-418 23.5,-412 23.5,-406 23.5,-406 23.5,-378 23.5,-378 23.5,-372 29.5,-366 35.5,-366 35.5,-366 184.5,-366 184.5,-366 190.5,-366 196.5,-372 196.5,-378 196.5,-378 196.5,-406 196.5,-406 196.5,-412 190.5,-418 184.5,-418"/>
+<text text-anchor="start" x="34.5" y="-401.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Country</text>
+<text text-anchor="start" x="34.5" y="-389.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">PK CountryCode</text>
+<text text-anchor="start" x="34.5" y="-377.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Currency · ExpertThreshold</text>
+</g>
+<!-- c&#45;&gt;cc -->
+<g id="04-data-model-edge3" class="edge">
+<title>c&#45;&gt;cc</title>
+<path fill="none" stroke="#49627a" d="M110,-365.91C110,-346.75 110,-320.19 110,-299.42"/>
+<polygon fill="#49627a" stroke="#49627a" points="112.56,-299.36 110,-292.06 107.45,-299.36 112.56,-299.36"/>
+<text text-anchor="middle" x="118" y="-332.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">1:N</text>
+</g>
+<!-- a -->
+<g id="04-data-model-node7" class="node">
+<title>a</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M755.5,-166C755.5,-166 568.5,-166 568.5,-166 562.5,-166 556.5,-160 556.5,-154 556.5,-154 556.5,-126 556.5,-126 556.5,-120 562.5,-114 568.5,-114 568.5,-114 755.5,-114 755.5,-114 761.5,-114 767.5,-120 767.5,-126 767.5,-126 767.5,-154 767.5,-154 767.5,-160 761.5,-166 755.5,-166"/>
+<text text-anchor="start" x="567.5" y="-149.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">AssessmentAudit · append&#45;only</text>
+<text text-anchor="start" x="567.5" y="-137.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">PK tenant + RequestId + Revision</text>
+<text text-anchor="start" x="567.5" y="-125.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Trigger · Before/After · AtUtc</text>
+</g>
+<!-- r&#45;&gt;a -->
+<g id="04-data-model-edge6" class="edge">
+<title>r&#45;&gt;a</title>
+<path fill="none" stroke="#49627a" d="M662,-227.8C662,-210.47 662,-190.06 662,-173.38"/>
+<polygon fill="#49627a" stroke="#49627a" points="664.56,-173.31 662,-166.01 659.45,-173.31 664.56,-173.31"/>
+<text text-anchor="middle" x="670" y="-194.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">1:N</text>
+</g>
+<!-- o -->
+<g id="04-data-model-node8" class="node">
+<title>o</title>
+<path fill="#e4f6ef" stroke="#6e829b" d="M778.5,-52C778.5,-52 545.5,-52 545.5,-52 539.5,-52 533.5,-46 533.5,-40 533.5,-40 533.5,-12 533.5,-12 533.5,-6 539.5,0 545.5,0 545.5,0 778.5,0 778.5,0 784.5,0 790.5,-6 790.5,-12 790.5,-12 790.5,-40 790.5,-40 790.5,-46 784.5,-52 778.5,-52"/>
+<text text-anchor="start" x="544.5" y="-35.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Outbox · PK EventId</text>
+<text text-anchor="start" x="544.5" y="-23.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">UNIQUE FK tenant + RequestId + Revision</text>
+<text text-anchor="start" x="544.5" y="-11.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Payload · State · Lease · Retry</text>
+</g>
+<!-- a&#45;&gt;o -->
+<g id="04-data-model-edge7" class="edge">
+<title>a&#45;&gt;o</title>
+<path fill="none" stroke="#49627a" d="M662,-113.87C662,-97.87 662,-76.99 662,-59.71"/>
+<polygon fill="#49627a" stroke="#49627a" points="664.56,-59.35 662,-52.05 659.45,-59.35 664.56,-59.35"/>
+<text text-anchor="middle" x="676" y="-80.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">1:0..1</text>
+</g>
+</g>
+</svg></div><figcaption>Composite references include the tenant. Audit entries are append-only and each revision has at most one outbox event. ETags use rowversion; list pagination uses IntakeSeq.<span class="figure-links"><a href="diagrams/04-data-model.svg">SVG</a> / <a href="diagrams/04-data-model.dot">DOT</a></span></figcaption></figure>
+<figure id="05-cas-race"><div class="figure-series"><span>DAMAGE ASSESSMENT INTAKE SERVICE</span><span>ARCHITECTURE ATLAS / 05 OF 07</span></div><h3>05. Concurrent state changes</h3><div class="viz"><svg role="img" aria-label="Concurrent state changes" width="579pt" height="436pt"
+ viewBox="0.00 0.00 578.68 435.68" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="05-cas-race-graph0" class="graph" transform="scale(1 1) rotate(0) translate(15.84 419.84)">
+<title>G</title>
+<!-- S -->
+<g id="05-cas-race-node1" class="node">
+<title>S</title>
+<path fill="#dceeff" stroke="#6e829b" d="M374,-404C374,-404 197,-404 197,-404 191,-404 185,-398 185,-392 185,-392 185,-376 185,-376 185,-370 191,-364 197,-364 197,-364 374,-364 374,-364 380,-364 386,-370 386,-376 386,-376 386,-392 386,-392 386,-398 380,-404 374,-404"/>
+<text text-anchor="middle" x="285.5" y="-387.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">One Open request in one tenant</text>
+<text text-anchor="middle" x="285.5" y="-375.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Both clients read the same ETag</text>
+</g>
+<!-- A -->
+<g id="05-cas-race-node2" class="node">
+<title>A</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M249,-312C249,-312 114,-312 114,-312 108,-312 102,-306 102,-300 102,-300 102,-288 102,-288 102,-282 108,-276 114,-276 114,-276 249,-276 249,-276 255,-276 261,-282 261,-288 261,-288 261,-300 261,-300 261,-306 255,-312 249,-312"/>
+<text text-anchor="middle" x="181.5" y="-291.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Client 1: Start + If&#45;Match</text>
+</g>
+<!-- S&#45;&gt;A -->
+<g id="05-cas-race-edge1" class="edge">
+<title>S&#45;&gt;A</title>
+<path fill="none" stroke="#49627a" d="M262.93,-363.91C246.62,-350.1 224.54,-331.41 207.48,-316.98"/>
+<polygon fill="#49627a" stroke="#49627a" points="209.13,-315.03 201.91,-312.27 205.83,-318.93 209.13,-315.03"/>
+</g>
+<!-- B -->
+<g id="05-cas-race-node3" class="node">
+<title>B</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M463,-312C463,-312 318,-312 318,-312 312,-312 306,-306 306,-300 306,-300 306,-288 306,-288 306,-282 312,-276 318,-276 318,-276 463,-276 463,-276 469,-276 475,-282 475,-288 475,-288 475,-300 475,-300 475,-306 469,-312 463,-312"/>
+<text text-anchor="middle" x="390.5" y="-291.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Client 2: Cancel + If&#45;Match</text>
+</g>
+<!-- S&#45;&gt;B -->
+<g id="05-cas-race-edge2" class="edge">
+<title>S&#45;&gt;B</title>
+<path fill="none" stroke="#49627a" d="M308.28,-363.91C324.76,-350.1 347.05,-331.41 364.27,-316.98"/>
+<polygon fill="#49627a" stroke="#49627a" points="365.94,-318.92 369.9,-312.27 362.66,-315 365.94,-318.92"/>
+</g>
+<!-- G -->
+<g id="05-cas-race-node4" class="node">
+<title>G</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M387,-224C387,-224 184,-224 184,-224 178,-224 172,-218 172,-212 172,-212 172,-196 172,-196 172,-190 178,-184 184,-184 184,-184 387,-184 387,-184 393,-184 399,-190 399,-196 399,-196 399,-212 399,-212 399,-218 393,-224 387,-224"/>
+<text text-anchor="middle" x="285.5" y="-207.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">401 → 404 → 428 → 412 → 400 → 409</text>
+<text text-anchor="middle" x="285.5" y="-195.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Both clients passed the initial checks</text>
+</g>
+<!-- A&#45;&gt;G -->
+<g id="05-cas-race-edge3" class="edge">
+<title>A&#45;&gt;G</title>
+<path fill="none" stroke="#49627a" d="M202.05,-275.61C217.79,-262.29 239.69,-243.76 257.11,-229.02"/>
+<polygon fill="#49627a" stroke="#49627a" points="258.91,-230.85 262.83,-224.18 255.61,-226.95 258.91,-230.85"/>
+</g>
+<!-- B&#45;&gt;G -->
+<g id="05-cas-race-edge4" class="edge">
+<title>B&#45;&gt;G</title>
+<path fill="none" stroke="#49627a" d="M370.01,-275.82C354.13,-262.52 331.95,-243.93 314.3,-229.13"/>
+<polygon fill="#49627a" stroke="#49627a" points="315.73,-227.01 308.5,-224.27 312.45,-230.92 315.73,-227.01"/>
+</g>
+<!-- Q -->
+<g id="05-cas-race-node5" class="node">
+<title>Q</title>
+<path fill="#e8e4ff" stroke="#6e829b" d="M425.5,-132C425.5,-132 145.5,-132 145.5,-132 139.5,-132 133.5,-126 133.5,-120 133.5,-120 133.5,-104 133.5,-104 133.5,-98 139.5,-92 145.5,-92 145.5,-92 425.5,-92 425.5,-92 431.5,-92 437.5,-98 437.5,-104 437.5,-104 437.5,-120 437.5,-120 437.5,-126 431.5,-132 425.5,-132"/>
+<text text-anchor="middle" x="285.5" y="-115.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">At most one successful UPDATE</text>
+<text text-anchor="middle" x="285.5" y="-103.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">WHERE tenant AND id AND rowversion = expected</text>
+</g>
+<!-- G&#45;&gt;Q -->
+<g id="05-cas-race-edge5" class="edge">
+<title>G&#45;&gt;Q</title>
+<path fill="none" stroke="#49627a" d="M285.5,-183.91C285.5,-171.03 285.5,-153.84 285.5,-139.61"/>
+<polygon fill="#49627a" stroke="#49627a" points="288.06,-139.36 285.5,-132.06 282.95,-139.36 288.06,-139.36"/>
+</g>
+<!-- Y -->
+<g id="05-cas-race-node6" class="node">
+<title>Y</title>
+<path fill="#e4f6ef" stroke="#6e829b" d="M263,-40C263,-40 12,-40 12,-40 6,-40 0,-34 0,-28 0,-28 0,-12 0,-12 0,-6 6,0 12,0 12,0 263,0 263,0 269,0 275,-6 275,-12 275,-12 275,-28 275,-28 275,-34 269,-40 263,-40"/>
+<text text-anchor="middle" x="137.5" y="-23.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">1 row: winner</text>
+<text text-anchor="middle" x="137.5" y="-11.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Audit + Outbox → COMMIT → 200 + new ETag</text>
+</g>
+<!-- Q&#45;&gt;Y -->
+<g id="05-cas-race-edge6" class="edge">
+<title>Q&#45;&gt;Y</title>
+<path fill="none" stroke="#49627a" d="M254.11,-91.91C231.06,-77.89 199.63,-58.78 175.21,-43.93"/>
+<polygon fill="#49627a" stroke="#49627a" points="176.41,-41.67 168.84,-40.06 173.75,-46.04 176.41,-41.67"/>
+</g>
+<!-- N -->
+<g id="05-cas-race-node7" class="node">
+<title>N</title>
+<path fill="#ffede8" stroke="#6e829b" d="M535,-40C535,-40 332,-40 332,-40 326,-40 320,-34 320,-28 320,-28 320,-12 320,-12 320,-6 326,0 332,0 332,0 535,0 535,0 541,0 547,-6 547,-12 547,-12 547,-28 547,-28 547,-34 541,-40 535,-40"/>
+<text text-anchor="middle" x="433.5" y="-23.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">0 rows: loser</text>
+<text text-anchor="middle" x="433.5" y="-11.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">ROLLBACK → 412; no audit or outbox</text>
+</g>
+<!-- Q&#45;&gt;N -->
+<g id="05-cas-race-edge7" class="edge">
+<title>Q&#45;&gt;N</title>
+<path fill="none" stroke="#49627a" d="M316.89,-91.91C339.94,-77.89 371.37,-58.78 395.79,-43.93"/>
+<polygon fill="#49627a" stroke="#49627a" points="397.25,-46.04 402.16,-40.06 394.59,-41.67 397.25,-46.04"/>
+</g>
+</g>
+</svg></div><figcaption>Two clients for one insurer can submit the same ETag. The conditional UPDATE allows one to win; the losing update writes no audit record or outbox event. A request belonging to another insurer returns 404.<span class="figure-links"><a href="diagrams/05-cas-race.svg">SVG</a> / <a href="diagrams/05-cas-race.dot">DOT</a></span></figcaption></figure>
+<figure id="06-outbox"><div class="figure-series"><span>DAMAGE ASSESSMENT INTAKE SERVICE</span><span>ARCHITECTURE ATLAS / 06 OF 07</span></div><h3>06. Webhook delivery and retries</h3><div class="viz"><svg role="img" aria-label="Webhook delivery and retries" width="530pt" height="588pt"
+ viewBox="0.00 0.00 529.68 587.68" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="06-outbox-graph0" class="graph" transform="scale(1 1) rotate(0) translate(15.84 571.84)">
+<title>G</title>
+<!-- T -->
+<g id="06-outbox-node1" class="node">
+<title>T</title>
+<path fill="#dceeff" stroke="#6e829b" d="M413.5,-556C413.5,-556 186.5,-556 186.5,-556 180.5,-556 174.5,-550 174.5,-544 174.5,-544 174.5,-528 174.5,-528 174.5,-522 180.5,-516 186.5,-516 186.5,-516 413.5,-516 413.5,-516 419.5,-516 425.5,-522 425.5,-528 425.5,-528 425.5,-544 425.5,-544 425.5,-550 419.5,-556 413.5,-556"/>
+<text text-anchor="middle" x="300" y="-539.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">One TX: request + append audit entry</text>
+<text text-anchor="middle" x="300" y="-527.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Outbox only on Created or status change</text>
+</g>
+<!-- P -->
+<g id="06-outbox-node2" class="node">
+<title>P</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M262.5,-454C262.5,-454 163.5,-454 163.5,-454 157.5,-454 151.5,-448 151.5,-442 151.5,-442 151.5,-426 151.5,-426 151.5,-420 157.5,-414 163.5,-414 163.5,-414 262.5,-414 262.5,-414 268.5,-414 274.5,-420 274.5,-426 274.5,-426 274.5,-442 274.5,-442 274.5,-448 268.5,-454 262.5,-454"/>
+<text text-anchor="middle" x="213" y="-437.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Pending</text>
+<text text-anchor="middle" x="213" y="-425.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">nextAttemptAtUtc</text>
+</g>
+<!-- T&#45;&gt;P -->
+<g id="06-outbox-edge1" class="edge">
+<title>T&#45;&gt;P</title>
+<path fill="none" stroke="#49627a" d="M242.66,-515.95C231.32,-509.51 220.82,-501.04 214,-490 208.85,-481.67 207.67,-471.18 208.1,-461.61"/>
+<polygon fill="#49627a" stroke="#49627a" points="210.66,-461.67 208.75,-454.18 205.57,-461.23 210.66,-461.67"/>
+<text text-anchor="middle" x="270.5" y="-482.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">URL configured; COMMIT</text>
+</g>
+<!-- N -->
+<g id="06-outbox-node3" class="node">
+<title>N</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M432.5,-454C432.5,-454 331.5,-454 331.5,-454 325.5,-454 319.5,-448 319.5,-442 319.5,-442 319.5,-426 319.5,-426 319.5,-420 325.5,-414 331.5,-414 331.5,-414 432.5,-414 432.5,-414 438.5,-414 444.5,-420 444.5,-426 444.5,-426 444.5,-442 444.5,-442 444.5,-448 438.5,-454 432.5,-454"/>
+<text text-anchor="middle" x="382" y="-437.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">NotApplicable</text>
+<text text-anchor="middle" x="382" y="-425.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">No URL configured</text>
+</g>
+<!-- T&#45;&gt;N -->
+<g id="06-outbox-edge2" class="edge">
+<title>T&#45;&gt;N</title>
+<path fill="none" stroke="#49627a" d="M315.81,-515.72C328.74,-499.95 347.13,-477.52 361.25,-460.31"/>
+<polygon fill="#49627a" stroke="#49627a" points="363.59,-461.49 366.24,-454.22 359.63,-458.25 363.59,-461.49"/>
+<text text-anchor="middle" x="380.5" y="-482.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">no URL; COMMIT</text>
+</g>
+<!-- S -->
+<g id="06-outbox-node4" class="node">
+<title>S</title>
+<path fill="#fff3db" stroke="#6e829b" d="M134,-342C134,-342 12,-342 12,-342 6,-342 0,-336 0,-330 0,-330 0,-314 0,-314 0,-308 6,-302 12,-302 12,-302 134,-302 134,-302 140,-302 146,-308 146,-314 146,-314 146,-330 146,-330 146,-336 140,-342 134,-342"/>
+<text text-anchor="middle" x="73" y="-325.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Sending</text>
+<text text-anchor="middle" x="73" y="-313.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">leaseToken + deadline</text>
+</g>
+<!-- P&#45;&gt;S -->
+<g id="06-outbox-edge3" class="edge">
+<title>P&#45;&gt;S</title>
+<path fill="none" stroke="#49627a" d="M188.61,-413.84C164.97,-395.26 129.03,-367.02 103.5,-346.97"/>
+<polygon fill="#49627a" stroke="#49627a" points="104.9,-344.81 97.58,-342.31 101.74,-348.83 104.9,-344.81"/>
+<text text-anchor="middle" x="226" y="-380.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">due; claim UPDATE won</text>
+<text text-anchor="middle" x="226" y="-370.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">parallel delivery across tenants</text>
+</g>
+<!-- S&#45;&gt;S -->
+<g id="06-outbox-edge9" class="edge">
+<title>S&#45;&gt;S</title>
+<path fill="none" stroke="#49627a" d="M146.17,-331.37C171.02,-331.42 191,-328.3 191,-322 191,-316.34 174.88,-313.24 153.58,-312.71"/>
+<polygon fill="#49627a" stroke="#49627a" points="153.5,-310.15 146.17,-312.63 153.44,-315.26 153.5,-310.15"/>
+<text text-anchor="middle" x="251.5" y="-319.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">lease expired → new token</text>
+</g>
+<!-- H -->
+<g id="06-outbox-node5" class="node">
+<title>H</title>
+<path fill="#e8e4ff" stroke="#6e829b" d="M214,-240C214,-240 26,-240 26,-240 20,-240 14,-234 14,-228 14,-228 14,-212 14,-212 14,-206 20,-200 26,-200 26,-200 214,-200 214,-200 220,-200 226,-206 226,-212 226,-212 226,-228 226,-228 226,-234 220,-240 214,-240"/>
+<text text-anchor="middle" x="120" y="-223.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">HTTP POST with the same eventId</text>
+<text text-anchor="middle" x="120" y="-211.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">outside the SQL transaction</text>
+</g>
+<!-- S&#45;&gt;H -->
+<g id="06-outbox-edge4" class="edge">
+<title>S&#45;&gt;H</title>
+<path fill="none" stroke="#49627a" d="M82.06,-301.72C89.34,-286.22 99.65,-264.3 107.68,-247.22"/>
+<polygon fill="#49627a" stroke="#49627a" points="110.17,-247.92 110.97,-240.22 105.55,-245.74 110.17,-247.92"/>
+</g>
+<!-- K -->
+<g id="06-outbox-node6" class="node">
+<title>K</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M330,-138C330,-138 152,-138 152,-138 146,-138 140,-132 140,-126 140,-126 140,-110 140,-110 140,-104 146,-98 152,-98 152,-98 330,-98 330,-98 336,-98 342,-104 342,-110 342,-110 342,-126 342,-126 342,-132 336,-138 330,-138"/>
+<text text-anchor="middle" x="241" y="-121.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Finish attempt</text>
+<text text-anchor="middle" x="241" y="-109.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">only with the current leaseToken</text>
+</g>
+<!-- H&#45;&gt;K -->
+<g id="06-outbox-edge5" class="edge">
+<title>H&#45;&gt;K</title>
+<path fill="none" stroke="#49627a" d="M123.42,-199.96C126.37,-188.35 131.67,-173.89 141,-164 149.63,-154.86 160.46,-147.43 171.78,-141.46"/>
+<polygon fill="#49627a" stroke="#49627a" points="173.11,-143.65 178.49,-138.1 170.82,-139.08 173.11,-143.65"/>
+<text text-anchor="middle" x="230" y="-166.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">2xx / non&#45;2xx / timeout / network error</text>
+</g>
+<!-- K&#45;&gt;P -->
+<g id="06-outbox-edge7" class="edge">
+<title>K&#45;&gt;P</title>
+<path fill="none" stroke="#49627a" d="M297.83,-138.08C309.04,-144.53 319.37,-152.99 326,-164 377.54,-249.6 363.94,-305.9 307,-388 300.49,-397.39 291.46,-404.89 281.57,-410.85"/>
+<polygon fill="#49627a" stroke="#49627a" points="280.08,-408.76 274.96,-414.55 282.57,-413.22 280.08,-408.76"/>
+<text text-anchor="middle" x="427.5" y="-268.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">failures 1–4; increasing backoff</text>
+</g>
+<!-- D -->
+<g id="06-outbox-node7" class="node">
+<title>D</title>
+<path fill="#e4f6ef" stroke="#6e829b" d="M197.5,-36C197.5,-36 146.5,-36 146.5,-36 140.5,-36 134.5,-30 134.5,-24 134.5,-24 134.5,-12 134.5,-12 134.5,-6 140.5,0 146.5,0 146.5,0 197.5,0 197.5,0 203.5,0 209.5,-6 209.5,-12 209.5,-12 209.5,-24 209.5,-24 209.5,-30 203.5,-36 197.5,-36"/>
+<text text-anchor="middle" x="172" y="-15.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Delivered</text>
+</g>
+<!-- K&#45;&gt;D -->
+<g id="06-outbox-edge6" class="edge">
+<title>K&#45;&gt;D</title>
+<path fill="none" stroke="#49627a" d="M227.37,-97.64C216.2,-81.78 200.37,-59.29 188.49,-42.42"/>
+<polygon fill="#49627a" stroke="#49627a" points="190.28,-40.53 183.99,-36.03 186.1,-43.47 190.28,-40.53"/>
+<text text-anchor="middle" x="217.5" y="-64.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">2xx</text>
+</g>
+<!-- F -->
+<g id="06-outbox-node8" class="node">
+<title>F</title>
+<path fill="#ffede8" stroke="#6e829b" d="M355.5,-36C355.5,-36 266.5,-36 266.5,-36 260.5,-36 254.5,-30 254.5,-24 254.5,-24 254.5,-12 254.5,-12 254.5,-6 260.5,0 266.5,0 266.5,0 355.5,0 355.5,0 361.5,0 367.5,-6 367.5,-12 367.5,-12 367.5,-24 367.5,-24 367.5,-30 361.5,-36 355.5,-36"/>
+<text text-anchor="middle" x="311" y="-15.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Failed (retained)</text>
+</g>
+<!-- K&#45;&gt;F -->
+<g id="06-outbox-edge8" class="edge">
+<title>K&#45;&gt;F</title>
+<path fill="none" stroke="#49627a" d="M254.83,-97.64C266.26,-81.64 282.5,-58.89 294.59,-41.98"/>
+<polygon fill="#49627a" stroke="#49627a" points="296.67,-43.46 298.84,-36.03 292.51,-40.49 296.67,-43.46"/>
+<text text-anchor="middle" x="305" y="-64.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">fifth failure</text>
+</g>
+</g>
+</svg></div><figcaption>Delivery to different insurers proceeds independently. A crash before acknowledgment can cause redelivery with the same eventId. Event order is not guaranteed.<span class="figure-links"><a href="diagrams/06-outbox.svg">SVG</a> / <a href="diagrams/06-outbox.dot">DOT</a></span></figcaption></figure>
+<figure id="07-pagination"><div class="figure-series"><span>DAMAGE ASSESSMENT INTAKE SERVICE</span><span>ARCHITECTURE ATLAS / 07 OF 07</span></div><h3>07. Stable cursor pagination</h3><div class="viz"><svg role="img" aria-label="Stable cursor pagination" width="858pt" height="584pt"
+ viewBox="0.00 0.00 858.18 583.68" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="07-pagination-graph0" class="graph" transform="scale(1 1) rotate(0) translate(15.84 567.84)">
+<title>G</title>
+<!-- X -->
+<g id="07-pagination-node1" class="node">
+<title>X</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M768,-552C768,-552 589,-552 589,-552 583,-552 577,-546 577,-540 577,-540 577,-528 577,-528 577,-522 583,-516 589,-516 589,-516 768,-516 768,-516 774,-516 780,-522 780,-528 780,-528 780,-540 780,-540 780,-546 774,-552 768,-552"/>
+<text text-anchor="middle" x="678.5" y="-531.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">List GET: tenant and exact filters</text>
+</g>
+<!-- W -->
+<g id="07-pagination-node2" class="node">
+<title>W</title>
+<path fill="#e8e4ff" stroke="#6e829b" d="M687.5,-454C687.5,-454 471.5,-454 471.5,-454 465.5,-454 459.5,-448 459.5,-442 459.5,-442 459.5,-426 459.5,-426 459.5,-420 465.5,-414 471.5,-414 471.5,-414 687.5,-414 687.5,-414 693.5,-414 699.5,-420 699.5,-426 699.5,-426 699.5,-442 699.5,-442 699.5,-448 693.5,-454 687.5,-454"/>
+<text text-anchor="middle" x="579.5" y="-437.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">First page: capture LastIntakeSeq = W</text>
+<text text-anchor="middle" x="579.5" y="-425.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Increment and INSERT commit together</text>
+</g>
+<!-- X&#45;&gt;W -->
+<g id="07-pagination-edge1" class="edge">
+<title>X&#45;&gt;W</title>
+<path fill="none" stroke="#49627a" d="M661.26,-515.93C645.49,-500.32 622,-477.07 604.23,-459.48"/>
+<polygon fill="#49627a" stroke="#49627a" points="605.9,-457.54 598.92,-454.22 602.31,-461.17 605.9,-457.54"/>
+<text text-anchor="middle" x="645.5" y="-482.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">valid</text>
+</g>
+<!-- B -->
+<g id="07-pagination-node6" class="node">
+<title>B</title>
+<path fill="#ffede8" stroke="#6e829b" d="M742,-40C742,-40 625,-40 625,-40 619,-40 613,-34 613,-28 613,-28 613,-12 613,-12 613,-6 619,0 625,0 625,0 742,0 742,0 748,0 754,-6 754,-12 754,-12 754,-28 754,-28 754,-34 748,-40 742,-40"/>
+<text text-anchor="middle" x="683.5" y="-23.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">400 Problem Details</text>
+<text text-anchor="middle" x="683.5" y="-11.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Invalid cursor or filter</text>
+</g>
+<!-- X&#45;&gt;B -->
+<g id="07-pagination-edge2" class="edge">
+<title>X&#45;&gt;B</title>
+<path fill="none" stroke="#49627a" d="M711.64,-515.85C738.7,-499.21 772.5,-471.19 772.5,-435 772.5,-435 772.5,-435 772.5,-121 772.5,-88.75 746.36,-62.09 722.41,-44.43"/>
+<polygon fill="#49627a" stroke="#49627a" points="723.81,-42.29 716.39,-40.13 720.85,-46.45 723.81,-42.29"/>
+<text text-anchor="middle" x="799.5" y="-275.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">invalid filter</text>
+</g>
+<!-- Q -->
+<g id="07-pagination-node3" class="node">
+<title>Q</title>
+<path fill="#dceeff" stroke="#6e829b" d="M644.5,-361C644.5,-361 384.5,-361 384.5,-361 378.5,-361 372.5,-355 372.5,-349 372.5,-349 372.5,-321 372.5,-321 372.5,-315 378.5,-309 384.5,-309 384.5,-309 644.5,-309 644.5,-309 650.5,-309 656.5,-315 656.5,-321 656.5,-321 656.5,-349 656.5,-349 656.5,-355 650.5,-361 644.5,-361"/>
+<text text-anchor="middle" x="514.5" y="-344.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">WHERE tenant AND IntakeSeq ≤ W AND filters</text>
+<text text-anchor="middle" x="514.5" y="-332.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">ORDER BY CreatedAtUtc DESC, IntakeSeq DESC</text>
+<text text-anchor="middle" x="514.5" y="-320.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">EF Take(pageSize + 1)</text>
+</g>
+<!-- W&#45;&gt;Q -->
+<g id="07-pagination-edge3" class="edge">
+<title>W&#45;&gt;Q</title>
+<path fill="none" stroke="#49627a" d="M566.66,-413.84C557.79,-400.6 545.79,-382.69 535.53,-367.39"/>
+<polygon fill="#49627a" stroke="#49627a" points="537.45,-365.66 531.26,-361.01 533.2,-368.5 537.45,-365.66"/>
+</g>
+<!-- L -->
+<g id="07-pagination-node4" class="node">
+<title>L</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M283,-247C283,-247 12,-247 12,-247 6,-247 0,-241 0,-235 0,-235 0,-207 0,-207 0,-201 6,-195 12,-195 12,-195 283,-195 283,-195 289,-195 295,-201 295,-207 295,-207 295,-235 295,-235 295,-241 289,-247 283,-247"/>
+<text text-anchor="middle" x="147.5" y="-230.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Return up to pageSize; if there is another row:</text>
+<text text-anchor="middle" x="147.5" y="-218.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">nextCursor signs tenant, filters, W,</text>
+<text text-anchor="middle" x="147.5" y="-206.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">and the last emitted CreatedAtUtc and IntakeSeq</text>
+</g>
+<!-- Q&#45;&gt;L -->
+<g id="07-pagination-edge4" class="edge">
+<title>Q&#45;&gt;L</title>
+<path fill="none" stroke="#49627a" d="M432.14,-308.87C374.06,-291.14 296.32,-267.42 236.76,-249.24"/>
+<polygon fill="#49627a" stroke="#49627a" points="237.31,-246.74 229.59,-247.05 235.82,-251.63 237.31,-246.74"/>
+<text text-anchor="middle" x="378.5" y="-275.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">extra row exists</text>
+</g>
+<!-- Z -->
+<g id="07-pagination-node7" class="node">
+<title>Z</title>
+<path fill="#e4f6ef" stroke="#6e829b" d="M580.5,-239C580.5,-239 352.5,-239 352.5,-239 346.5,-239 340.5,-233 340.5,-227 340.5,-227 340.5,-215 340.5,-215 340.5,-209 346.5,-203 352.5,-203 352.5,-203 580.5,-203 580.5,-203 586.5,-203 592.5,-209 592.5,-215 592.5,-215 592.5,-227 592.5,-227 592.5,-233 586.5,-239 580.5,-239"/>
+<text text-anchor="middle" x="466.5" y="-218.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Return remaining rows; nextCursor = null</text>
+</g>
+<!-- Q&#45;&gt;Z -->
+<g id="07-pagination-edge8" class="edge">
+<title>Q&#45;&gt;Z</title>
+<path fill="none" stroke="#49627a" d="M503.73,-308.87C495.68,-290.08 484.73,-264.55 476.8,-246.03"/>
+<polygon fill="#49627a" stroke="#49627a" points="479.03,-244.76 473.81,-239.06 474.34,-246.77 479.03,-244.76"/>
+<text text-anchor="middle" x="513.5" y="-275.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">last page</text>
+</g>
+<!-- N -->
+<g id="07-pagination-node5" class="node">
+<title>N</title>
+<path fill="#f4f7fb" stroke="#6e829b" d="M692.5,-142C692.5,-142 496.5,-142 496.5,-142 490.5,-142 484.5,-136 484.5,-130 484.5,-130 484.5,-114 484.5,-114 484.5,-108 490.5,-102 496.5,-102 496.5,-102 692.5,-102 692.5,-102 698.5,-102 704.5,-108 704.5,-114 704.5,-114 704.5,-130 704.5,-130 704.5,-136 698.5,-142 692.5,-142"/>
+<text text-anchor="middle" x="594.5" y="-125.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Next page: validate cursor</text>
+<text text-anchor="middle" x="594.5" y="-113.2" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="11.00" fill="#10243a">Restore W; seek below the last pair</text>
+</g>
+<!-- L&#45;&gt;N -->
+<g id="07-pagination-edge5" class="edge">
+<title>L&#45;&gt;N</title>
+<path fill="none" stroke="#49627a" d="M262.9,-194.96C336.28,-179.03 430.14,-158.67 499.25,-143.67"/>
+<polygon fill="#49627a" stroke="#49627a" points="500.12,-146.1 506.71,-142.05 499.03,-141.1 500.12,-146.1"/>
+</g>
+<!-- N&#45;&gt;Q -->
+<g id="07-pagination-edge6" class="edge">
+<title>N&#45;&gt;Q</title>
+<path fill="none" stroke="#49627a" d="M604.46,-142.39C615.94,-167.59 631.33,-212.46 615.5,-247 604.75,-270.45 584.21,-289.97 564.45,-304.54"/>
+<polygon fill="#49627a" stroke="#49627a" points="562.8,-302.58 558.35,-308.91 565.78,-306.74 562.8,-302.58"/>
+<text text-anchor="middle" x="632.5" y="-218.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">valid</text>
+</g>
+<!-- N&#45;&gt;B -->
+<g id="07-pagination-edge7" class="edge">
+<title>N&#45;&gt;B</title>
+<path fill="none" stroke="#49627a" d="M611.66,-101.72C625.82,-85.81 646.01,-63.13 661.38,-45.85"/>
+<polygon fill="#49627a" stroke="#49627a" points="663.45,-47.37 666.39,-40.22 659.63,-43.98 663.45,-47.37"/>
+<text text-anchor="middle" x="656.5" y="-68.8" font-family="DejaVu Sans, Segoe UI, sans-serif" font-size="9.00" fill="#334d68">invalid</text>
+</g>
+</g>
+</svg></div><figcaption>The watermark W excludes rows inserted after page one. The two-part cursor resolves timestamp ties. It does not freeze changes to status or route.<span class="figure-links"><a href="diagrams/07-pagination.svg">SVG</a> / <a href="diagrams/07-pagination.dot">DOT</a></span></figcaption></figure>
+</div></main><footer>Architecture and implementation plan. See the <a href="../DamageAssessment-Results.html">verification report</a> for observed results. <a href="#top">Back to top</a></footer></body></html>

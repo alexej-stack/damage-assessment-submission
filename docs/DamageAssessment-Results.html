@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Damage Assessment Intake Service | Implementation and Verification Report</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box}
+:root{color:#152638;font:10.4pt/1.43 "Segoe UI",Arial,sans-serif;--line:#cddae7;--muted:#415972;--navy:#132e47;--accent:#0f518f}
+body{margin:0;background:#edf2f7}
+.page{position:relative;width:210mm;min-height:296.8mm;margin:0 auto 5mm;background:white;padding:13mm 15mm 15mm;break-after:page}
+.page:last-child{break-after:auto}
+header,footer{display:flex;justify-content:space-between;font-size:8pt;letter-spacing:.065em;font-weight:650;color:var(--muted)}
+header{border-bottom:1px solid var(--line);padding-bottom:3mm}
+footer{position:absolute;left:15mm;right:15mm;bottom:9mm;border-top:1px solid var(--line);padding-top:2mm;text-transform:none;letter-spacing:0;font-weight:500}
+.hero{margin:5mm 0 4mm;background:#e8f1fa;padding:5mm 6mm 4.5mm;border-left:3px solid var(--accent)}
+.eyebrow{margin:0 0 1.8mm;color:var(--accent);font-size:8pt;font-weight:700;letter-spacing:.085em;text-transform:uppercase}
+h1,h2{color:var(--navy);margin:0;line-height:1.13}
+h1{font-size:24pt;letter-spacing:-.03em}
+h2{font-size:15pt;margin:5mm 0 2mm;letter-spacing:-.015em}
+p{margin:0 0 2.4mm}
+.hero p:last-child{margin:1.8mm 0 0}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin-top:3mm}
+.metric{padding:2.4mm 3.2mm;border:1px solid var(--line);background:#f8fafc;color:var(--muted);font-size:8.4pt}
+.metric strong{display:block;color:var(--accent);font-size:17pt;line-height:1.1;margin-bottom:.6mm}
+table{width:100%;border-collapse:collapse;font-size:9.1pt;line-height:1.31;margin:3mm 0}
+th,td{text-align:left;vertical-align:top;padding:2.2mm 2.4mm;border-bottom:1px solid var(--line)}
+th{background:#e8f1fa;color:var(--navy)}
+tbody tr:nth-child(even){background:#f7fafc}
+tr{break-inside:avoid}
+.verification th:first-child{width:29%}
+.benchmark th:first-child{width:36%}
+.benchmark td:not(:first-child){font-variant-numeric:tabular-nums;white-space:nowrap}
+.security th:first-child{width:43%}
+.security td{padding:2mm 2.4mm}
+code{font:8.1pt Consolas,monospace;overflow-wrap:anywhere}
+.note{color:var(--muted);font-size:8.9pt}
+a{color:var(--accent)}
+@media print{body{background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}.page{margin:0}}
+</style>
+</head>
+<body>
+<section class="page">
+<header><span>DAMAGE ASSESSMENT INTAKE SERVICE</span><span>17 DEC 2026</span></header>
+<div class="hero"><p class="eyebrow">Release review | Local environment</p><h1>Implementation and verification</h1><p>The local Windows verification passed against SQL Server. This report covers what was tested, what the benchmark showed, and what still blocks production use.</p></div>
+<div class="metrics">
+<div class="metric"><strong>58 / 58</strong>NUnit tests, 35 on SQL Server</div>
+<div class="metric"><strong>63 / 63</strong>Newman assertions across 21 requests</div>
+<div class="metric"><strong>865 / 865</strong>Expected benchmark responses</div>
+</div>
+<h2>1. What was built</h2>
+<p>The ASP.NET Core API accepts assessment requests with <code>X-Api-Key</code>, isolates insurers, validates input, selects a route, and handles document uploads and status changes. Request history is available separately. The list endpoint uses a signed cursor.</p>
+<p>SQL Server enforces order uniqueness within each insurer. An equivalent retry returns the current request, and ETags prevent concurrent updates from overwriting each other. Each change, audit record, and applicable event commits atomically. The webhook worker retries delivery with the same <code>eventId</code>.</p>
+<h2>2. What was verified</h2>
+<p>Windows x64, WSL 2, Docker Desktop 4.103.0, Docker CLI 29.10.2 (Linux engine), and Compose 5.8.1.</p>
+<table class="verification">
+<thead><tr><th>Check</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Build</td><td><code>dotnet build</code>: 0 errors, 0 warnings; SDK 10.0.102.</td></tr>
+<tr><td>NUnit with a real database</td><td>58/58, none skipped. Standard Testcontainers run: 2 min 53 sec; separate loopback SQL run: 2 min 29 sec. SQL Server 16.0.4315.2.</td></tr>
+<tr><td>Compose: clean start</td><td>With an empty volume, SQL became ready, the migrator completed, and <code>/ready</code> returned 200. Database: 2 migrations, 2 insurers, 0 requests.</td></tr>
+<tr><td>Compose: two replicas</td><td>16 identical POSTs returned one 201 and fifteen 200s. A request belonging to another insurer returned 404; Start returned 200 with InReview; a stale ETag returned 412. A status-change webhook was received.</td></tr>
+<tr><td>Compose: restart</td><td>The request ID and InReview status persisted. Database after the run: 2 migrations, 2 insurers, 1 request.</td></tr>
+<tr><td>Postman / Newman</td><td>Newman 6.2.3 live run: 21/21 requests, 63/63 assertions, and 0 errors.</td></tr>
+</tbody>
+</table>
+<p class="note">Project references: <code>README.md</code>, <code>docs/implementation-plan.md</code>, the HTML and PDF architecture atlas in <code>docs/DamageAssessmentPlan/</code>, and <code>docs/postman/verification.md</code>. Raw verification outputs: <code>artifacts/verification/</code>.</p>
+<footer><span>Local verification baseline | Not deployed to production</span><span>1 / 3</span></footer>
+</section>
+<section class="page">
+<header><span>DAMAGE ASSESSMENT INTAKE SERVICE</span><span>17 DEC 2026</span></header>
+<h2>3. Independent performance benchmark</h2>
+<p>Independent performance run, 17 December 2026 from 07:08:12 to 07:08:20 UTC. The run used one .NET 10 API in Release mode and SQL Server 2022 Developer on Docker Desktop with WSL 2. Hardware: Ryzen 5 7235HS (8 logical processors) and 23.69 GiB RAM. Node 24.21.0 sent HTTP/1.1 keep-alive requests over loopback for one synthetic insurer.</p>
+<p>800 measured requests, 64 warm-up requests, and one request to obtain the initial cursor, for 865 expected responses and 0 errors.</p>
+<table class="benchmark">
+<thead><tr><th>Scenario</th><th>Clients / n</th><th>Requests/s</th><th>p50 / p95 / p99 (ms)</th></tr></thead>
+<tbody>
+<tr><td>New POST (201)</td><td>1 / 80</td><td>40.42</td><td>22.03 / 34.90 / 45.40</td></tr>
+<tr><td>New POST (201)</td><td>8 / 120</td><td>52.41</td><td>126.95 / 241.08 / 288.18</td></tr>
+<tr><td>Equivalent POST (200)</td><td>1 / 80</td><td>143.35</td><td>6.75 / 8.50 / 11.64</td></tr>
+<tr><td>Equivalent POST (200)</td><td>8 / 120</td><td>678.91</td><td>10.70 / 18.08 / 20.12</td></tr>
+<tr><td>GET a single request</td><td>1 / 80</td><td>146.76</td><td>6.40 / 8.09 / 19.30</td></tr>
+<tr><td>GET a single request</td><td>8 / 120</td><td>383.75</td><td>15.70 / 48.75 / 55.90</td></tr>
+<tr><td>GET page 2 (20 rows)</td><td>1 / 80</td><td>115.61</td><td>8.15 / 11.17 / 13.16</td></tr>
+<tr><td>GET page 2 (20 rows)</td><td>8 / 120</td><td>600.84</td><td>12.76 / 18.16 / 22.40</td></tr>
+</tbody>
+</table>
+<p><strong>How to read the results.</strong> Timing ran through the final response byte, and percentiles used the nearest-rank method. This is a short local baseline, not an SLA: one tenant, one API, warmed data, and a shared host. It did not measure webhook delivery latency.</p>
+<p>At eight clients, new POST throughput rose by 29.7%, but p95 latency was about 6.9 times the single-client result. That is consistent with inserts for one insurer being serialized until commit. SQL waits were not captured, so the benchmark does not establish the cause. Before optimizing, run a longer benchmark with multiple insurers and measure SQL waits and outbox queue age.</p>
+<footer><span>Local verification baseline | Not deployed to production</span><span>2 / 3</span></footer>
+</section>
+<section class="page">
+<header><span>DAMAGE ASSESSMENT INTAKE SERVICE</span><span>17 DEC 2026</span></header>
+<h2>4. Independent security review</h2>
+<p>An independent AI-assisted reviewer performed a defensive code and configuration review without offensive or network testing. It confirmed tenant scoping, strict ETag checks, signed cursors, protections against stale outbox acknowledgments, and loopback binding for the demo API. The API, migrator, and receiver containers ran as non-root OS users. The demo API and migrator share the SQL login; production must use separate least-privilege roles.</p>
+<p>The review checked 64 NuGet package/version pairs (29 in the application), including transitive dependencies. None matched a vulnerable range in the official NuGet.org advisory data as of 16 December 2026, 23:31 UTC. This did not cover CVEs in OS images, SQL Server, the SDK, or the .NET runtime.</p>
+<table class="security">
+<thead><tr><th>Priority and finding</th><th>Work required before production</th></tr></thead>
+<tbody>
+<tr><td><strong>Blocker:</strong> migrations activate demo keys.<br><code>DemoSeed.cs:14-16,38-43</code></td><td>Separate schema migration from demo seeding, and keep the demo opt-in and local. Remove or revoke initial keys in every target environment. Production key issuance must support rotation and revocation checks.</td></tr>
+<tr><td><strong>Blocker:</strong> demo Compose uses <code>sa</code>, a static key, and implicit certificate trust.<br><code>compose.yaml:9-12,21,31-34,46-50</code></td><td>Use separate least-privilege SQL roles for the API and migrator, manage and rotate secrets outside the repository, and validate the database certificate over TLS. Use a separate production configuration and expose the public API only over TLS.</td></tr>
+<tr><td><strong>Blocker for external webhooks:</strong> HTTP is allowed, destinations are not checked, and messages are unsigned.<br><code>OutboxDispatcher.cs:108-127</code></td><td>Require HTTPS and enforce an outbound destination allowlist. Sign deliveries with rotatable keys, and support revocation for destinations already queued. Keep retries bounded and have receivers check the timestamp window and deduplicate by <code>eventId</code>.</td></tr>
+<tr><td><strong>Hardening:</strong> parsing large JSON requests and expanding validation errors can be costly.<br><code>RequestValidation.cs:14-22,37,140-158</code></td><td>Set a small intake body limit, check array length before item-by-item validation, cap errors, and add per-client quotas, measurements, and monitoring.</td></tr>
+<tr><td><strong>Hardening:</strong> cursor signing key and internal logs.</td><td>Require a shared, unpredictable signing key at replica startup and plan rotation. Filter logs so cursors and secrets are not recorded. Isolate internal OpenAPI and readiness endpoints.</td></tr>
+</tbody>
+</table>
+<p class="note">These findings apply to publishing the local configuration. They do not invalidate the verified loopback demo. Static review cannot establish the absence of vulnerabilities.</p>
+<h2>5. Handoff and next steps</h2>
+<p>Before deploying to production, close the security blockers, check container images for CVEs, and run a longer multi-tenant benchmark with SQL wait measurements and outbox queue age. Test containers were stopped and the SQL volume was retained.</p>
+<footer><span>Local verification baseline | Not deployed to production</span><span>3 / 3</span></footer>
+</section>
+</body>
+</html>

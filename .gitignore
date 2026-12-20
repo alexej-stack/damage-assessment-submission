@@ -1,0 +1,20 @@
+# .NET
+**/bin/
+**/obj/
+**/TestResults/
+*.user
+*.suo
+*.rsuser
+*.trx
+*.coverage
+*.coveragexml
+artifacts/
+
+# Local tools and secrets
+.vs/
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
+*.bak

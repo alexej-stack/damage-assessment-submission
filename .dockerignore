@@ -1,0 +1,7 @@
+**
+!global.json
+!src/
+!src/Intake.Api/
+!src/Intake.Api/**
+**/bin/
+**/obj/

@@ -1,0 +1,13 @@
+digraph G {
+graph [bgcolor="transparent", pad="0.22", nodesep="0.62", ranksep="0.72", fontname="DejaVu Sans"];
+node [shape=box, style="rounded,filled", fillcolor="#f4f7fb", color="#6e829b", fontcolor="#10243a", fontname="DejaVu Sans", fontsize=11, margin="0.15,0.11"];
+edge [color="#49627a", fontcolor="#334d68", fontname="DejaVu Sans", fontsize=9, arrowsize=0.73];
+rankdir=TB;
+S [label="One Open request in one tenant\nBoth clients read the same ETag",fillcolor="#dceeff"];
+A [label="Client 1: Start + If-Match"]; B [label="Client 2: Cancel + If-Match"];
+G [label="401 → 404 → 428 → 412 → 400 → 409\nBoth clients passed the initial checks"];
+Q [label="At most one successful UPDATE\nWHERE tenant AND id AND rowversion = expected",fillcolor="#e8e4ff"];
+Y [label="1 row: winner\nAudit + Outbox → COMMIT → 200 + new ETag",fillcolor="#e4f6ef"];
+N [label="0 rows: loser\nROLLBACK → 412; no audit or outbox",fillcolor="#ffede8"];
+S->A; S->B; A->G; B->G; G->Q; Q->Y; Q->N;
+}

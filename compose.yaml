@@ -1,0 +1,60 @@
+name: damage-assessment-intake
+
+x-intake-image: &intake-image
+  image: damage-assessment-intake:local
+  build:
+    context: .
+  pull_policy: build
+
+x-intake-config: &intake-config
+  ASPNETCORE_HTTP_PORTS: 8080
+  ConnectionStrings__IntakeDb: 'Server=sqlserver,1433;Database=DamageAssessmentIntake;User Id=sa;Password=DevAssessment!Sql2026;Encrypt=True;TrustServerCertificate=True'
+  Pagination__SigningKey: 'YWRzLWxvY2FsLWRldmVsb3BtZW50LXNpZ25pbmcta2V5LTAxMjM0NQ=='
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-CU27-GDR2-ubuntu-22.04
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: 'Y'
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: DevAssessment!Sql2026
+    volumes:
+      - intake-sql:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -b -Q \"SELECT 1\" >/dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  migrate:
+    <<: *intake-image
+    command: ["--migrate-only"]
+    environment: *intake-config
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    restart: 'no'
+
+  receiver:
+    <<: *intake-image
+    command: ["--fake-receiver"]
+    environment:
+      ASPNETCORE_HTTP_PORTS: 8080
+
+  api:
+    <<: *intake-image
+    environment:
+      <<: *intake-config
+      Notifications__Enabled: 'true'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      receiver:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  intake-sql:
