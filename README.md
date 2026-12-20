@@ -4,6 +4,8 @@ REST API for insurers to submit damage assessment requests. Built with ASP.NET C
 
 **Latest verification:** 70 NUnit tests passed (40 SQL integration and 30 fast cases), with no failures or skips and a clean build. Earlier local acceptance also covered cold and warm Compose starts, two API replicas, and test webhook delivery. See the [review follow-up](docs/project-review/implementation-summary.md) for the latest regression tests and their results.
 
+**Time spent on the assignment:** approximately 5 hours in total.
+
 ## Run locally
 
 Requires the .NET 10 SDK ≥10.0.102 (see `global.json`), Docker with Linux/amd64 containers, and Compose V2. On Windows, the Docker Desktop WSL backend requires WSL 2. Compose uses the SQL Server image tag `2022-CU27-GDR2-ubuntu-22.04`. EF Core and OpenAPI are pinned to 10.0.16.
